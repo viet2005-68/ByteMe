@@ -1,0 +1,27 @@
+{
+  "config": {
+    "host": "localhost",
+    "port": 8080,
+    "browse": 50,
+    "login": 0,
+    "seconds": 30,
+    "warmup": 5,
+    "procs": 4,
+    "out": ".local/p4work/results/before-browse-only-2.json"
+  },
+  "browse": {
+    "requests": 20829,
+    "rps": 694.3,
+    "errors_pct": 0.0,
+    "p50_ms": 34.0,
+    "p95_ms": 76.2,
+    "p99_ms": 103.6
+  },
+  "login": {
+    "requests": 0,
+    "ok_per_s": 0.0,
+    "status_counts": {},
+    "ok_p50_ms": null,
+    "ok_p95_ms": null
+  }
+}

@@ -1,0 +1,11 @@
+# Profile triển khai (SPRING_PROFILES_ACTIVE=prod). SEC-02: không công khai tài liệu API ở môi trường thật.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+spring:
+  web:
+    resources:
+      # Thư mục static chỉ chứa openapi.yaml cho Swagger; prod không phục vụ file tĩnh nào.
+      add-mappings: false

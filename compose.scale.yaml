@@ -1,0 +1,33 @@
+# Mở rộng ngang (Người 4, phần mở rộng): 2 backend sau Nginx, rate limiter login dùng chung qua Redis.
+#   docker compose -f compose.yaml -f compose.scale.yaml up --build
+# JWT đã stateless nên instance nào cũng xác thực được token; chỉ bộ đếm login cần dùng chung.
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  backend:
+    deploy:
+      replicas: 2
+    ports: !reset []
+    environment:
+      AUTH_LOGIN_STORE: redis
+      SPRING_DATA_REDIS_HOST: redis
+      MANAGEMENT_HEALTH_REDIS_ENABLED: "true"
+      # Nhận IP client từ X-Forwarded-For, chỉ khi request đi qua proxy nội bộ (mạng Docker).
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+    depends_on:
+      redis:
+        condition: service_healthy
+  lb:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8080}:80"
+    depends_on:
+      - backend

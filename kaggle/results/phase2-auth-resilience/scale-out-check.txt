@@ -1,0 +1,13 @@
+## health qua nginx
+{"status":"UP"}
+## phân tải: X-Upstream của 10 request GET /api/foods
+      5 X-Upstream: 172.20.0.4:8080
+      5 X-Upstream: 172.20.0.5:8080
+## quota email dùng chung (giới hạn 10/15 phút): 12 lần login sai cùng email
+401 401 401 401 401 401 401 401 401 401 429 429 
+## key trong Redis
+byteme:login:email:chi.customer@byteme.example
+byteme:login:ip:172.20.0.1
+12
+## X-Forwarded-For giả mạo từ client bị nginx ghi đè
+byteme:login:ip:172.20.0.1

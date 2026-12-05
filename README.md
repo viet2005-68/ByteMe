@@ -228,7 +228,19 @@ Sửa 5 lỗi đồng thời ghi trong `docs/architecture-single-restaurant.md`:
 
 **Bằng chứng test:** các lớp trong `src/test/java/org/example/consistency/` (Testcontainers + `ExecutorService`) **fail trên tag `phase1-final`** và **pass sau khi sửa** — xem `docs/phase2/ADR-03-nhat-quan-luu-ghi.md` và `kaggle/results/phase2-consistency/`.
 
-### 8.2 Chạy thử nghiệm
+### 8.2 Auth, độ sẵn sàng và bảo mật (Người 4, mũi A, B)
+
+Mục tiêu: bão login không kéo chậm luồng đọc; quá tải thì trả lỗi nhanh thay vì treo; xử lý SEC-01, SEC-02, SEC-05.
+
+- **Bulkhead BCrypt** (`platform/security/HashingBulkhead.java`): tối đa nửa số vCPU phép băm chạy song song; hàng đợi đầy thì trả `503 LOGIN_BUSY` + `Retry-After`. Cấu hình bằng `AUTH_LOGIN_HASH_CONCURRENCY`, `AUTH_LOGIN_HASH_QUEUE`, `AUTH_LOGIN_HASH_MAX_WAIT`. BCrypt giữ cost 10.
+- **Rate limiter** (`InMemoryLoginStore`): `ConcurrentHashMap.compute` thay `synchronized` toàn cục.
+- **Timeout:** Hikari chờ kết nối 3 s, transaction 10 s, Tomcat `max-connections`/`accept-count`. Hết tài nguyên thì trả `503 SERVICE_UNAVAILABLE`.
+- **Bảo mật:** swagger-ui 5.36.0, header CSP trên mọi response, profile `prod` (`SPRING_PROFILES_ACTIVE=prod`) tắt Swagger, `/error` trả body lỗi chuẩn.
+- **Mở rộng ngang:** `docker compose -f compose.yaml -f compose.scale.yaml up --build` chạy 2 backend sau Nginx, rate limiter dùng chung qua Redis (`AUTH_LOGIN_STORE=redis`).
+
+Số đo local (Kaggle còn chờ): khi 100 luồng login chạy song song, browse P95 giảm từ 9,9 s xuống 430 ms. Xem `docs/phase2/ADR-04-auth-do-san-sang-bao-mat.md` và `kaggle/results/phase2-auth-resilience/`.
+
+### 8.3 Chạy thử nghiệm
 
 - **Unit & Architecture Test (không yêu cầu Docker):**
   ```sh
@@ -239,4 +251,5 @@ Sửa 5 lỗi đồng thời ghi trong `docs/architecture-single-restaurant.md`:
   ./mvnw test -Dtest='org.example.consistency.*'
   ```
 - **Kiểm thử tải trên Kaggle CPU:** kịch bản k6 mới trong `kaggle/script/`, số liệu lưu `kaggle/results/phase2-<tên>/`.
+- **Login + browse song song:** `k6 run scripts/k6/login-browse.js` (cần nới `AUTH_LOGIN_EMAIL_LIMIT`, `AUTH_LOGIN_IP_LIMIT`).
 

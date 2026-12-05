@@ -1,0 +1,30 @@
+{
+  "config": {
+    "host": "localhost",
+    "port": 8080,
+    "browse": 50,
+    "login": 100,
+    "seconds": 30,
+    "warmup": 5,
+    "procs": 4,
+    "out": ".local/p4work/results/after-login-browse-3.json"
+  },
+  "browse": {
+    "requests": 6069,
+    "rps": 202.3,
+    "errors_pct": 0.0,
+    "p50_ms": 185.7,
+    "p95_ms": 429.9,
+    "p99_ms": 578.0
+  },
+  "login": {
+    "requests": 9436,
+    "ok_per_s": 6.3,
+    "status_counts": {
+      "200": 189,
+      "503": 9247
+    },
+    "ok_p50_ms": 569.8,
+    "ok_p95_ms": 1654.6
+  }
+}

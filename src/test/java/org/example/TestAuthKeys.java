@@ -7,12 +7,12 @@ import java.security.KeyPairGenerator;
 import java.util.Base64;
 import org.springframework.test.context.DynamicPropertyRegistry;
 
-final class TestAuthKeys {
+public final class TestAuthKeys {
     private static final Path DIRECTORY = create();
 
     private TestAuthKeys() {}
 
-    static void register(DynamicPropertyRegistry properties) {
+    public static void register(DynamicPropertyRegistry properties) {
         properties.add("auth.private-key-file", () -> DIRECTORY.resolve("private.pem").toString());
         properties.add("auth.public-key-file", () -> DIRECTORY.resolve("public.pem").toString());
     }

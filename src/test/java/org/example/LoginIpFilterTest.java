@@ -30,4 +30,19 @@ class LoginIpFilterTest {
         }
         assertEquals(100,calls.get());
     }
+
+    @Test void sharedStoreOutageReturns503InsteadOfSkippingTheLimit() throws Exception {
+        LoginRateLimiter.Store down = (key, limit, window, now) -> {
+            throw new org.springframework.dao.DataAccessResourceFailureException("redis down");
+        };
+        var filter = new LoginIpFilter(new LoginRateLimiter(Clock.systemUTC(), down, 10, 100, 900), new ObjectMapper());
+        var request = new MockHttpServletRequest("POST", "/api/auth/token");
+        request.setServletPath("/api/auth/token");
+        var response = new MockHttpServletResponse();
+        var calls = new AtomicInteger();
+        filter.doFilter(request, response, (r, s) -> calls.incrementAndGet());
+        assertEquals(503, response.getStatus());
+        assertEquals("1", response.getHeader("Retry-After"));
+        assertEquals(0, calls.get());
+    }
 }

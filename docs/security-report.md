@@ -86,7 +86,7 @@ Không có nhóm High/Critical được ghi nhận trong các file kết quả n
 
 **Điều kiện kiểm thử lại:** Ghi nhận phiên bản thực sự được phục vụ, chạy lại kiểm tra thư viện trên bundle mới và kiểm tra Swagger vẫn hoạt động. Nếu giữ phiên bản cũ, ghi rõ căn cứ advisory không áp dụng hoặc quyết định chấp nhận rủi ro.
 
-**Trạng thái:** Chờ xác minh tác động; chưa có kết quả sửa/kiểm thử lại trong nguồn.
+**Trạng thái:** Đã sửa, chờ quét ZAP lại (pha 2, nhánh `phase2/auth-resilience`). Ghim `org.webjars:swagger-ui` 5.36.0 thay 5.32.2; bundle phục vụ ra có `DOMPurify.version="3.4.17"` (kiểm bằng `curl` và `SecurityHardeningIntegrationTest`). Profile `prod` tắt Swagger nên bundle không còn được phục vụ ở môi trường thật. Chi tiết: `docs/phase2/ADR-04-auth-do-san-sang-bao-mat.md`.
 
 ### SEC-02 — Swagger UI thiếu Content Security Policy
 
@@ -101,7 +101,7 @@ Không có nhóm High/Critical được ghi nhận trong các file kết quả n
 
 **Điều kiện kiểm thử lại:** Hai response HTML có CSP phù hợp; trang tải bình thường, hiển thị tài liệu và thao tác gọi API được phép vẫn hoạt động; kiểm tra các vi phạm CSP trên trình duyệt.
 
-**Trạng thái:** Chờ xử lý cấu hình; chưa có kết quả sửa/kiểm thử lại trong nguồn.
+**Trạng thái:** Đã sửa, chờ quét ZAP lại (pha 2). Mọi response (Swagger HTML, `oauth2-redirect.html`, API JSON, lỗi) có header `Content-Security-Policy` với `default-src 'none'`, `script-src 'self'`, `frame-ancestors 'none'`, không `'unsafe-inline'` cho script. Đã mở Swagger UI bằng Chrome headless: đủ 18 operation, 0 vi phạm CSP. Profile `prod` tắt Swagger UI, `/v3/api-docs` và file tĩnh.
 
 ### SEC-03 — Đầu vào được phản chiếu trong JSON, chưa xác nhận XSS
 
@@ -148,7 +148,7 @@ Không có nhóm High/Critical được ghi nhận trong các file kết quả n
 
 **Điều kiện kiểm thử lại:** HTTP status/body tuân thủ hợp đồng lỗi của sản phẩm; các tình huống lỗi đại diện không trả stack trace, đường dẫn hoặc secret.
 
-**Trạng thái:** Chưa xác nhận disclosure nhạy cảm; chờ rà soát xử lý lỗi.
+**Trạng thái:** Đã sửa, chờ quét ZAP lại (pha 2). `ApiErrorController` thay `BasicErrorController`: `GET /error` gọi thẳng trả `404` với body `ApiError` chuẩn (`code: NOT_FOUND`), lỗi chuyển tiếp từ container giữ HTTP status thật; không còn `status: 999`.
 
 ## 5. Các thông báo Informational và kết quả phân quyền
 

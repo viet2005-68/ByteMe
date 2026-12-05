@@ -12,6 +12,12 @@ spring:
       maximum-pool-size: 50
       minimum-idle: 10
       # MySQL cùng máy với ứng dụng trên 4 vCPU: pool lớn hơn mặc định (10) để ít chờ kết nối hơn.
+      # Hết kết nối thì chờ tối đa 3 s (mặc định Hikari 30 s) rồi trả 503 thay vì treo request.
+      connection-timeout: ${DB_CONNECTION_TIMEOUT:3000}
+      data-source-properties:
+        # Connector/J: mở socket tới MySQL tối đa 3 s; một lần đọc socket tối đa 30 s.
+        connectTimeout: ${DB_CONNECT_TIMEOUT:3000}
+        socketTimeout: ${DB_SOCKET_TIMEOUT:30000}
   jackson:
     deserialization:
       # Enum phải gửi bằng tên (DINE_IN, CASH...); 0 hoặc "0" trả 400 thay vì bị hiểu là ordinal.
@@ -24,6 +30,17 @@ spring:
       ddl-auto: none
     properties:
       hibernate.jdbc.time_zone: UTC
+  transaction:
+    # Transaction mặc định chạy tối đa 10 s; quá hạn thì rollback và trả 503.
+    default-timeout: ${TX_DEFAULT_TIMEOUT:10s}
+  data:
+    redis:
+      # Chỉ dùng khi auth.login.store=redis. Redis chậm thì login trả 503 sau 500 ms, không treo.
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      timeout: 500ms
+      connect-timeout: 500ms
+      repositories:
+        enabled: false
   threads:
     virtual:
       # Java 21 virtual threads cho Tomcat: xử lý nhiều request đồng thời hơn trên 4 vCPU.
@@ -36,10 +53,31 @@ auth:
     email-limit: ${AUTH_LOGIN_EMAIL_LIMIT:10}
     ip-limit: ${AUTH_LOGIN_IP_LIMIT:100}
     window-seconds: ${AUTH_LOGIN_WINDOW_SECONDS:900}
+    # Bulkhead BCrypt: số phép băm chạy song song (<= 0: nửa số vCPU, tối thiểu 1),
+    # số request được chờ (< 0: 16 x số permit) và thời gian chờ tối đa trước khi trả 503.
+    hash-concurrency: ${AUTH_LOGIN_HASH_CONCURRENCY:0}
+    hash-queue: ${AUTH_LOGIN_HASH_QUEUE:-1}
+    hash-max-wait: ${AUTH_LOGIN_HASH_MAX_WAIT:1s}
+    # Bộ đếm rate limiter: memory (một instance) hoặc redis (nhiều instance, xem compose.scale.yaml).
+    store: ${AUTH_LOGIN_STORE:memory}
+management:
+  health:
+    redis:
+      # Mặc định không dùng Redis; compose.scale.yaml bật lại khi auth.login.store=redis.
+      enabled: ${MANAGEMENT_HEALTH_REDIS_ENABLED:false}
 server:
   port: ${SERVER_PORT:8080}
+  tomcat:
+    # Virtual thread không giới hạn số luồng xử lý, nên giới hạn ở tầng kết nối:
+    # tối đa max-connections kết nối đang mở, thêm accept-count kết nối chờ trong backlog của OS.
+    max-connections: ${TOMCAT_MAX_CONNECTIONS:2000}
+    accept-count: ${TOMCAT_ACCEPT_COUNT:200}
+    # Client mở kết nối mà không gửi request trong 5 s thì bị đóng.
+    connection-timeout: ${TOMCAT_CONNECTION_TIMEOUT:5s}
 springdoc:
   swagger-ui:
+    # SEC-01: phải khớp webjar ghim trong pom.xml, springdoc 2.8.17 mặc định trỏ tới 5.32.2.
+    version: "@swagger-ui.version@"
     # Swagger UI đọc OpenAPI viết tay thay vì tài liệu sinh tự động.
     url: /openapi.yaml
     disable-swagger-default-url: true

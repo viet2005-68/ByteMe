@@ -18,6 +18,7 @@ import org.example.entity.AccountStatus;
 import org.example.repository.AccountRepository;
 import org.example.service.*;
 import org.example.config.SecurityConfiguration;
+import org.example.platform.security.HashingBulkhead;
 import org.example.platform.security.LoginRateLimiter;
 import org.example.shared.api.Role;
 
@@ -163,5 +164,21 @@ class AuthWebAndServiceTest {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").value(5400))
                 .andExpect(jsonPath("$.user.id").value("1"));
+    }
+
+    @Test
+    void loginBulkheadFullReturns503WithRetryAfter() throws Exception {
+        when(loginService.login(any())).thenThrow(new HashingBulkhead.Rejected(1));
+
+        http.perform(post("/api/auth/token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email": "a@example.com", "password": "Password123!"}
+                        """))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "1"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.code").value("LOGIN_BUSY"));
     }
 }
