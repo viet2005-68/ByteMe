@@ -35,6 +35,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("select count(o) " + FILTER)
     long countMatching(Long userId, Collection<OrderStatus> statuses, OrderType type);
 
+    // Employee queries have no owner filter. Avoid referencing user_id in these counts so MySQL
+    // can count directly from the covering status indexes, even with prepared statements.
+    long countByStatus(OrderStatus status);
+
+    long countByStatusAndOrderType(OrderStatus status, OrderType type);
+
     // Visit one index range per active status. Match the collation of orders.status.
     @Query(value = """
             select count(*)

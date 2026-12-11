@@ -1,0 +1,40 @@
+EXPLAIN
+-> Limit/Offset: 20/40 row(s)  (cost=0.133 rows=20) (actual time=0.708..0.782 rows=20 loops=1)
+    -> Filter: (o.`status` in ('PENDING','CONFIRMED','PROCESSING','SHIPPING'))  (cost=0.133 rows=60) (actual time=0.569..0.773 rows=60 loops=1)
+        -> Index scan on o using ix_orders_queue_created (reverse)  (cost=0.133 rows=60) (actual time=0.104..0.261 rows=90 loops=1)
+
+EXPLAIN
+-> Aggregate: count(0)  (cost=4050 rows=1) (actual time=20.6..20.6 rows=1 loops=1)
+    -> Nested loop inner join  (cost=2059 rows=19915) (actual time=0.892..19.4 rows=33333 loops=1)
+        -> Filter: (`active`.`status` is not null)  (cost=2.73 rows=2) (actual time=0.15..0.175 rows=4 loops=1)
+            -> Materialize table function  (cost=2.73 rows=2) (actual time=0.148..0.161 rows=4 loops=1)
+        -> Covering index lookup on o using ix_orders_status_created_id (status=`active`.`status`)  (cost=530 rows=9958) (actual time=0.559..4.32 rows=8333 loops=4)
+
+EXPLAIN
+-> Limit/Offset: 20/40 row(s)  (cost=1824 rows=20) (actual time=0.754..0.819 rows=20 loops=1)
+    -> Index lookup on o using ix_orders_status_created_id (status='PENDING') (reverse)  (cost=1824 rows=15116) (actual time=0.298..0.444 rows=60 loops=1)
+
+EXPLAIN
+-> Aggregate: count(0)  (cost=3072 rows=1) (actual time=4.11..4.11 rows=1 loops=1)
+    -> Covering index lookup on o using ix_orders_status_created_id (status='PENDING')  (cost=1560 rows=15116) (actual time=0.546..3.81 rows=8334 loops=1)
+
+EXPLAIN
+-> Limit/Offset: 20/40 row(s)  (cost=4.47 rows=19.6) (actual time=0.328..0.434 rows=20 loops=1)
+    -> Filter: ((o.order_type = 'DELIVERY') and (o.`status` in ('PENDING','CONFIRMED','PROCESSING','SHIPPING')))  (cost=4.47 rows=59.6) (actual time=0.0714..0.43 rows=60 loops=1)
+        -> Index scan on o using ix_orders_queue_created (reverse)  (cost=4.47 rows=102) (actual time=0.0635..0.344 rows=180 loops=1)
+
+EXPLAIN
+-> Aggregate: count(0)  (cost=2922 rows=1) (actual time=16..16 rows=1 loops=1)
+    -> Nested loop inner join  (cost=1500 rows=14225) (actual time=0.0587..15.4 rows=16667 loops=1)
+        -> Filter: (`active`.`status` is not null)  (cost=2.73 rows=2) (actual time=0.0251..0.04 rows=4 loops=1)
+            -> Materialize table function  (cost=2.73 rows=2) (actual time=0.0239..0.0335 rows=4 loops=1)
+        -> Covering index lookup on o using ix_orders_status_type (status=`active`.`status`, order_type='DELIVERY')  (cost=393 rows=7113) (actual time=0.288..3.62 rows=4167 loops=4)
+
+EXPLAIN
+-> Limit/Offset: 20/40 row(s)  (cost=456 rows=20) (actual time=0.254..0.319 rows=20 loops=1)
+    -> Filter: (o.order_type = 'DINE_IN')  (cost=456 rows=1435) (actual time=0.148..0.315 rows=60 loops=1)
+        -> Index lookup on o using ix_orders_status_created_id (status='COMPLETED') (reverse)  (cost=456 rows=14350) (actual time=0.145..0.292 rows=60 loops=1)
+
+EXPLAIN
+-> Aggregate: count(0)  (cost=3109 rows=1) (actual time=6.82..6.82 rows=1 loops=1)
+    -> Covering index lookup on o using ix_orders_status_type (status='COMPLETED', order_type='DINE_IN')  (cost=1594 rows=15148) (actual time=0.648..6.56 rows=8333 loops=1)

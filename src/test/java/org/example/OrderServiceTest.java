@@ -173,6 +173,7 @@ class OrderServiceTest {
         verify(orders).findPage(null, active, null, 0, 20);
         service.list(EMPLOYEE, Role.EMPLOYEE, OrderStatus.PENDING, OrderType.DINE_IN, 1, 5);
         verify(orders).findPage(null, List.of(OrderStatus.PENDING), OrderType.DINE_IN, 1, 5);
+        verify(orders).countByStatusAndOrderType(OrderStatus.PENDING, OrderType.DINE_IN);
         service.list(CUSTOMER, Role.CUSTOMER, OrderStatus.COMPLETED, OrderType.DELIVERY, 2, 100);
         verify(orders).findPage(4L, List.of(OrderStatus.COMPLETED), OrderType.DELIVERY, 2, 100);
 

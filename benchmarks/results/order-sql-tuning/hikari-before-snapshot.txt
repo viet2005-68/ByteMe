@@ -1,0 +1,7 @@
+hikaricp_connections_acquire_seconds_count{application="byteme",pool="HikariPool-1"} 608
+hikaricp_connections_acquire_seconds_sum{application="byteme",pool="HikariPool-1"} 34.643852361
+hikaricp_connections_acquire_seconds_max{application="byteme",pool="HikariPool-1"} 0.781759494
+hikaricp_connections_active{application="byteme",pool="HikariPool-1"} 46.0
+hikaricp_connections_idle{application="byteme",pool="HikariPool-1"} 4.0
+hikaricp_connections_pending{application="byteme",pool="HikariPool-1"} 0.0
+hikaricp_connections_timeout_total{application="byteme",pool="HikariPool-1"} 0.0

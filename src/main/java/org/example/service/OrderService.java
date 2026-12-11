@@ -121,9 +121,14 @@ public class OrderService {
         List<OrderDto> content = cqrsEnabled
                 ? readProjections(ownerId, statuses, type, page, size)
                 : orders.findPage(ownerId, statuses, type, page, size).stream().map(OrderDto::fromEntity).toList();
-        long total = role == Role.EMPLOYEE && status == null
-                ? orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name())
-                : orders.countMatching(ownerId, statuses, type);
+        long total;
+        if (role == Role.EMPLOYEE && status == null) {
+            total = orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name());
+        } else if (role == Role.EMPLOYEE) {
+            total = type == null ? orders.countByStatus(status) : orders.countByStatusAndOrderType(status, type);
+        } else {
+            total = orders.countMatching(ownerId, statuses, type);
+        }
         return new OrderPage(content, page, size, total);
     }
 

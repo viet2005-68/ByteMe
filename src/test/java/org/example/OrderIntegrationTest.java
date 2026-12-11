@@ -176,6 +176,18 @@ class OrderIntegrationTest {
         assertEquals(1, completed.totalElements());
     }
 
+    @Test void employeeStatusCountsMatchDatabaseForEachTypeIncludingEmptyPages() {
+        for (var status : OrderStatus.values()) {
+            long expected = db.queryForObject("SELECT COUNT(*) FROM orders WHERE status = ?", Long.class, status.name());
+            assertEquals(expected, service.list(EMPLOYEE, Role.EMPLOYEE, status, null, 99, 2).totalElements());
+            for (var type : OrderType.values()) {
+                long filtered = db.queryForObject("SELECT COUNT(*) FROM orders WHERE status = ? AND order_type = ?",
+                        Long.class, status.name(), type.name());
+                assertEquals(filtered, service.list(EMPLOYEE, Role.EMPLOYEE, status, type, 99, 2).totalElements());
+            }
+        }
+    }
+
     @Test void readCartFetchesItemsAndFoodInTwoStatements() {
         var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         stats.setStatisticsEnabled(true);
