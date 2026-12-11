@@ -1,9 +1,12 @@
 package org.example.repository;
 
 import lombok.RequiredArgsConstructor;
+import org.example.common.PageQuery;
 import org.example.dto.DailySalesDto;
+import org.example.dto.PageResult;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
@@ -15,6 +18,13 @@ import java.util.List;
 public class SalesReportRepository {
 
     public record CompletedOrder(LocalDate date, long unitsSold, BigDecimal value) {}
+
+    private static final String SALES_DAYS = "FROM sales_report_daily WHERE sale_date BETWEEN ? AND ?";
+    private static final String LIST_SALES_DAYS = "SELECT sale_date, completed_orders, units_sold, completed_order_value "
+            + SALES_DAYS + " ORDER BY sale_date";
+    private static final RowMapper<DailySalesDto> DAILY_SALE = (rs, row) -> new DailySalesDto(
+            rs.getObject("sale_date", LocalDate.class), rs.getLong("completed_orders"), rs.getLong("units_sold"),
+            rs.getBigDecimal("completed_order_value"));
 
     private final JdbcTemplate jdbc;
 
@@ -52,13 +62,13 @@ public class SalesReportRepository {
     }
 
     public List<DailySalesDto> findDays(LocalDate from, LocalDate to) {
-        return jdbc.query("""
-                SELECT sale_date, completed_orders, units_sold, completed_order_value
-                FROM sales_report_daily
-                WHERE sale_date BETWEEN ? AND ?
-                ORDER BY sale_date
-                """, (rs, row) -> new DailySalesDto(rs.getObject("sale_date", LocalDate.class),
-                rs.getLong("completed_orders"), rs.getLong("units_sold"), rs.getBigDecimal("completed_order_value")),
-                from, to);
+        return jdbc.query(LIST_SALES_DAYS, DAILY_SALE, from, to);
+    }
+
+    public PageResult<DailySalesDto> findDays(LocalDate from, LocalDate to, PageQuery pagination) {
+        var content = jdbc.query(LIST_SALES_DAYS + " LIMIT ? OFFSET ?", DAILY_SALE,
+                from, to, pagination.size(), pagination.offset());
+        long total = jdbc.queryForObject("SELECT COUNT(*) " + SALES_DAYS, Long.class, from, to);
+        return new PageResult<>(content, total);
     }
 }

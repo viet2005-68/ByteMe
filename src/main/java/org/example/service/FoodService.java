@@ -2,8 +2,10 @@ package org.example.service;
 
 import lombok.RequiredArgsConstructor;
 import org.example.common.BusinessException;
+import org.example.common.PageQuery;
 import org.example.dto.FoodDto;
 import org.example.dto.FoodRequest;
+import org.example.dto.PageResult;
 import org.example.entity.Food;
 import org.example.repository.CategoryRepository;
 import org.example.repository.FoodRepository;
@@ -29,7 +31,10 @@ public class FoodService {
     private final CategoryRepository categoryRepository;
     private final ApplicationEventPublisher events;
 
-    public record FoodMenuChanged(long foodId) {
+    public record FoodMenuChanged(long foodId, long previousCategoryId, long currentCategoryId) {
+        public FoodMenuChanged(long foodId, long categoryId) {
+            this(foodId, categoryId, categoryId);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -37,6 +42,15 @@ public class FoodService {
     public List<FoodDto> getActiveFoods(Long categoryId) {
         if (categoryId != null) requireCategory(categoryId);
         return foodRepository.findActive(categoryId).stream().map(FoodDto::fromEntity).toList();
+    }
+
+    @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "menuPages",
+            key = "(#p0 == null ? 'all' : #p0.toString()) + ':' + #p1.page() + ':' + #p1.size()",
+            unless = "#result.content().isEmpty()")
+    public PageResult<FoodDto> getActiveFoods(Long categoryId, PageQuery pagination) {
+        if (categoryId != null) requireCategory(categoryId);
+        return foodRepository.findActive(categoryId, pagination).map(FoodDto::fromEntity);
     }
 
     @Transactional(readOnly = true)
@@ -51,13 +65,23 @@ public class FoodService {
 
     @Transactional(readOnly = true)
     public List<FoodDto> searchFoods(String keyword, Long categoryId) {
+        String escaped = searchKeyword(keyword, categoryId);
+        return foodRepository.searchActive(escaped, categoryId).stream().map(FoodDto::fromEntity).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<FoodDto> searchFoods(String keyword, Long categoryId, PageQuery pagination) {
+        String escaped = searchKeyword(keyword, categoryId);
+        return foodRepository.searchActive(escaped, categoryId, pagination).map(FoodDto::fromEntity);
+    }
+
+    private String searchKeyword(String keyword, Long categoryId) {
         if (keyword == null || keyword.trim().isEmpty() || keyword.trim().length() > 100) {
             throw BusinessException.invalid("VALIDATION_ERROR", "Từ khóa phải có từ 1 đến 100 ký tự.");
         }
 
         if (categoryId != null) requireCategory(categoryId);
-        return foodRepository.searchActive(escapeLike(keyword.trim()), categoryId).stream()
-                .map(FoodDto::fromEntity).toList();
+        return escapeLike(keyword.trim());
     }
 
     @Transactional
@@ -79,7 +103,7 @@ public class FoodService {
                 .status(request.status() != null ? request.status() : ACTIVE)
                 .build();
         Food saved = foodRepository.save(food);
-        events.publishEvent(new FoodMenuChanged(saved.getId()));
+        events.publishEvent(new FoodMenuChanged(saved.getId(), saved.getCategoryId()));
         return FoodDto.fromEntity(saved);
     }
 
@@ -93,6 +117,7 @@ public class FoodService {
             throw duplicateName();
         }
 
+        long previousCategoryId = food.getCategoryId();
         food.setCategoryId(request.categoryId());
         food.setName(name);
         food.setDescription(request.description());
@@ -100,14 +125,15 @@ public class FoodService {
         food.setImageUrl(request.imageUrl());
         if (request.stockQuantity() != null) food.setStockQuantity(request.stockQuantity());
         if (request.status() != null) food.setStatus(request.status());
-        events.publishEvent(new FoodMenuChanged(id));
+        events.publishEvent(new FoodMenuChanged(id, previousCategoryId, food.getCategoryId()));
         return FoodDto.fromEntity(food);
     }
 
     @Transactional
     public void deleteFood(Long id) {
-        findFood(id).setStatus("INACTIVE");
-        events.publishEvent(new FoodMenuChanged(id));
+        Food food = findFood(id);
+        food.setStatus("INACTIVE");
+        events.publishEvent(new FoodMenuChanged(id, food.getCategoryId()));
     }
 
 

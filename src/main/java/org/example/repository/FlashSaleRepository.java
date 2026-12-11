@@ -3,9 +3,11 @@ package org.example.repository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.example.common.PageQuery;
 import org.example.dto.CreateOrderRequest;
 import org.example.dto.FlashSaleDto;
 import org.example.dto.FlashSaleOrderResult;
+import org.example.dto.PageResult;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -27,6 +29,11 @@ public class FlashSaleRepository {
     public record StoredRequest(long customerId, CreateOrderRequest fulfillment, FlashSaleOrderResult result) {}
     public record OutboxEntry(long sequenceId, UUID requestId) {}
 
+    private static final String ACTIVE_SALES = """
+            FROM flash_sales s JOIN foods f ON f.id = s.food_id
+            WHERE f.status = 'ACTIVE' AND s.starts_at <= ? AND s.ends_at > ?
+            """;
+    private static final String LIST_ACTIVE_SALES = "SELECT s.* " + ACTIVE_SALES + "ORDER BY s.ends_at, s.id";
     private static final RowMapper<FlashSaleDto> SALE = (rs, row) -> new FlashSaleDto(
             UUID.fromString(rs.getString("id")), rs.getLong("food_id"), rs.getBigDecimal("sale_price"),
             rs.getInt("quota"), rs.getInt("remaining"), instant(rs, "starts_at"), instant(rs, "ends_at"));
@@ -44,11 +51,15 @@ public class FlashSaleRepository {
 
     public List<FlashSaleDto> findActive(Instant now) {
         LocalDateTime time = utc(now);
-        return jdbc.query("""
-                SELECT s.* FROM flash_sales s JOIN foods f ON f.id = s.food_id
-                WHERE f.status = 'ACTIVE' AND s.starts_at <= ? AND s.ends_at > ?
-                ORDER BY s.ends_at, s.id
-                """, SALE, time, time);
+        return jdbc.query(LIST_ACTIVE_SALES, SALE, time, time);
+    }
+
+    public PageResult<FlashSaleDto> findActive(Instant now, PageQuery pagination) {
+        LocalDateTime time = utc(now);
+        var content = jdbc.query(LIST_ACTIVE_SALES + " LIMIT ? OFFSET ?", SALE,
+                time, time, pagination.size(), pagination.offset());
+        long total = jdbc.queryForObject("SELECT COUNT(*) " + ACTIVE_SALES, Long.class, time, time);
+        return new PageResult<>(content, total);
     }
 
     public Optional<FlashSaleDto> findSale(UUID id) {

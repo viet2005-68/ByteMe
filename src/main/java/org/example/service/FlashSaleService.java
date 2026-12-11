@@ -2,10 +2,12 @@ package org.example.service;
 
 import lombok.RequiredArgsConstructor;
 import org.example.common.BusinessException;
+import org.example.common.PageQuery;
 import org.example.dto.CreateOrderRequest;
 import org.example.dto.FlashSaleDto;
 import org.example.dto.FlashSaleOrderResult;
 import org.example.dto.FlashSaleSpec;
+import org.example.dto.PageResult;
 import org.example.repository.FlashSaleRepository;
 import org.example.repository.FlashSaleRepository.StoredRequest;
 import org.springframework.stereotype.Service;
@@ -49,6 +51,11 @@ public class FlashSaleService {
     @Transactional(readOnly = true)
     public List<FlashSaleDto> active() {
         return sales.findActive(now());
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<FlashSaleDto> active(PageQuery pagination) {
+        return sales.findActive(now(), pagination);
     }
 
     // A competing submission may insert the same key after the first read.

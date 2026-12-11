@@ -1,6 +1,7 @@
 package org.example.controller;
 
 import lombok.RequiredArgsConstructor;
+import org.example.common.PageQuery;
 import org.example.dto.DailySalesDto;
 import org.example.service.SalesReportService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -25,7 +26,10 @@ public class SalesReportController {
     @GetMapping(path = "/api/reports/sales/daily", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<DailySalesDto>> daily(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(reports.daily(from, to));
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
+        var response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
+        if (page == null && size == null) return response.body(reports.daily(from, to));
+        return PageResponse.withTotal(response, reports.daily(from, to, PageQuery.from(page, size)));
     }
 }

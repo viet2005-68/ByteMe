@@ -13,6 +13,7 @@ import java.util.Objects;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.CacheManager;
 import org.springframework.core.io.ClassPathResource;
@@ -25,6 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.example.dto.AddToCartRequest;
 import org.example.dto.FoodRequest;
@@ -33,6 +35,7 @@ import org.example.dto.UpdateCartItemRequest;
 import org.example.service.CartService;
 import org.example.service.FoodService;
 import org.example.common.BusinessException;
+import org.example.common.PageQuery;
 import org.example.dto.CreateOrderRequest;
 import org.example.entity.*;
 import org.example.service.OrderService;
@@ -46,11 +49,17 @@ import static org.example.OrderServiceTest.EMPLOYEE;
 import static org.example.OrderServiceTest.assertCode;
 import static org.example.OrderServiceTest.dineIn;
 import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Testcontainers
 class OrderIntegrationTest {
@@ -70,6 +79,7 @@ class OrderIntegrationTest {
     }
 
     @Autowired JdbcTemplate db;
+    @Autowired MockMvc mvc;
     @Autowired OrderService service;
     @Autowired EntityManagerFactory entityManagerFactory;
     @Autowired FoodService foods;
@@ -89,42 +99,102 @@ class OrderIntegrationTest {
         return AopTestUtils.getUltimateTargetObject(carts);
     }
 
-    @Test void committedMenuWritesInvalidateListAndDetailCaches() {
+    @Test void foodPaginationKeepsFilteredTotalsAndUsesDistinctRedisEntries() throws Exception {
+        mvc.perform(get("/api/foods?categoryId=1"))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("X-Total-Count"))
+                .andExpect(jsonPath("$.length()").value(4));
+        mvc.perform(get("/api/foods?categoryId=1&size=2"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Total-Count", "4"))
+                .andExpect(jsonPath("$[*].id", contains(1, 2)));
+        mvc.perform(get("/api/foods?categoryId=1&page=1&size=2"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Total-Count", "4"))
+                .andExpect(jsonPath("$[*].id", contains(3, 9)));
+        mvc.perform(get("/api/foods?categoryId=1&page=2&size=2"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Total-Count", "4"))
+                .andExpect(jsonPath("$.length()").value(0));
+
+        var pages = Objects.requireNonNull(caches.getCache("menuPages"));
+        assertEquals(foods.getActiveFoods(1L, new PageQuery(0, 2)), pages.get("1:0:2").get());
+        assertEquals(foods.getActiveFoods(1L, new PageQuery(1, 2)), pages.get("1:1:2").get());
+        assertNull(pages.get("1:2:2"));
+
+        mvc.perform(get("/api/foods/search").param("q", "Phở").param("categoryId", "1")
+                        .param("page", "1").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Total-Count", "2"))
+                .andExpect(jsonPath("$[*].id", contains(2)));
+        mvc.perform(get("/api/foods?page=1"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Total-Count", "17"))
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/foods?page=2147483647&size=2")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/foods/search?q=Pho&size=0")).andExpect(status().isBadRequest());
+    }
+
+    @Test void committedMenuWritesInvalidateOnlyAffectedListsAndDetails() {
         var before = foods.getFoodById(1L);
         var oldCategory = foods.getActiveFoods(before.categoryId());
         long newCategory = before.categoryId() == 1L ? 2L : 1L;
         foods.getActiveFoods(newCategory);
+        var unrelatedCategory = foods.getActiveFoods(3L);
         var all = foods.getActiveFoods(null);
+        var page = new PageQuery(0, 1);
+        var firstPage = foods.getActiveFoods(before.categoryId(), page);
+        foods.getActiveFoods(before.categoryId(), new PageQuery(1, 2));
+        foods.getActiveFoods(newCategory, page);
+        foods.getActiveFoods(null, page);
+        var unrelatedPage = foods.getActiveFoods(3L, page);
         assertInstanceOf(RedisCacheManager.class, caches);
-        assertEquals(oldCategory, Objects.requireNonNull(caches.getCache("menuLists").get(before.categoryId())).get());
+        var lists = Objects.requireNonNull(caches.getCache("menuLists"));
+        var pages = Objects.requireNonNull(caches.getCache("menuPages"));
+        assertEquals(oldCategory, Objects.requireNonNull(lists.get(before.categoryId())).get());
+        assertNotNull(lists.get(newCategory));
+        assertNotNull(lists.get("all"));
         assertEquals(before, Objects.requireNonNull(caches.getCache("menuDetails").get(1L)).get());
+        assertEquals(firstPage, Objects.requireNonNull(pages.get(before.categoryId() + ":0:1")).get());
+        assertNotNull(pages.get(before.categoryId() + ":1:2"));
+        assertNotNull(pages.get(newCategory + ":0:1"));
+        assertNotNull(pages.get("all:0:1"));
         assertEquals(oldCategory, foods.getActiveFoods(before.categoryId()));
         assertEquals(before, foods.getFoodById(1L));
 
         var update = new FoodRequest(newCategory, "Món đổi danh mục", null, before.price(), null, null, null);
         foods.updateFood(1L, update);
         assertNull(caches.getCache("menuDetails").get(1L));
-        assertNull(caches.getCache("menuLists").get(before.categoryId()));
+        assertNull(lists.get(before.categoryId()));
+        assertNull(lists.get(newCategory));
+        assertNull(lists.get("all"));
+        assertNull(pages.get(before.categoryId() + ":0:1"));
+        assertNull(pages.get(before.categoryId() + ":1:2"));
+        assertNull(pages.get(newCategory + ":0:1"));
+        assertNull(pages.get("all:0:1"));
+        assertEquals(unrelatedCategory, Objects.requireNonNull(lists.get(3L)).get());
+        assertEquals(unrelatedPage, Objects.requireNonNull(pages.get("3:0:1")).get());
+        assertEquals(firstPage.totalElements() - 1, foods.getActiveFoods(before.categoryId(), page).totalElements());
         assertTrue(foods.getActiveFoods(before.categoryId()).stream().noneMatch(food -> food.id() == 1L));
         assertTrue(foods.getActiveFoods(newCategory).stream().anyMatch(food -> food.id() == 1L));
         assertEquals("Món đổi danh mục", foods.getFoodById(1L).name());
 
+        var newCategoryPage = foods.getActiveFoods(newCategory, page);
         var created = foods.createFood(new FoodRequest(newCategory, "Món mới", null, before.price(), null, 1, null));
         assertEquals(all.size() + 1, foods.getActiveFoods(null).size());
+        assertEquals(newCategoryPage.totalElements() + 1, foods.getActiveFoods(newCategory, page).totalElements());
         foods.getFoodById(created.id());
         foods.deleteFood(created.id());
         assertCode("FOOD_NOT_FOUND", () -> foods.getFoodById(created.id()));
         assertTrue(foods.getActiveFoods(newCategory).stream().noneMatch(food -> food.id().equals(created.id())));
+        assertEquals(newCategoryPage.totalElements(), foods.getActiveFoods(newCategory, page).totalElements());
     }
 
     @Test void rolledBackMenuWriteDoesNotInvalidateCommittedCache() {
         var before = foods.getFoodById(1L);
+        var page = foods.getActiveFoods(before.categoryId(), new PageQuery(0, 1));
         transactions.executeWithoutResult(tx -> {
             foods.updateFood(1L, new FoodRequest(before.categoryId(), "Món rollback", null,
                     before.price(), null, null, null));
             tx.setRollbackOnly();
         });
         assertEquals(before, Objects.requireNonNull(caches.getCache("menuDetails").get(1L)).get());
+        var pages = Objects.requireNonNull(caches.getCache("menuPages"));
+        assertEquals(page, Objects.requireNonNull(pages.get(before.categoryId() + ":0:1")).get());
         assertEquals(before, foods.getFoodById(1L));
     }
 
