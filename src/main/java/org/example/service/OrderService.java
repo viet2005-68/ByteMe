@@ -21,7 +21,9 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,6 +50,55 @@ public class OrderService {
 
     @Value("${byteme.orders.cqrs-enabled:false}")
     private boolean cqrsEnabled;
+
+    /** Kiểm tra và chuẩn hóa yêu cầu đặt đơn theo loại đơn (không chạm DB). */
+    public CreateOrderRequest validate(CreateOrderRequest request) {
+        return applyOrderTypeRules(request);
+    }
+
+    /** Một yêu cầu đặt đơn đã qua {@link #validate}, dùng cho đặt đơn theo lô. */
+    public record CheckoutCommand(long customerId, CreateOrderRequest input) {}
+
+    /**
+     * Pha 2 (ADR-07): đặt nhiều đơn của NHIỀU KHÁCH KHÁC NHAU trong MỘT transaction.
+     * Mỗi món chỉ bị trừ kho MỘT lần cho cả lô (tổng số lượng), nên khóa hàng món và lần COMMIT
+     * được chia cho mọi đơn trong lô thay vì mỗi đơn giữ khóa riêng.
+     * Bất kỳ lỗi nào (giỏ rỗng, thiếu kho, món ngừng bán...) đều làm rollback cả lô; bên gọi
+     * (CheckoutCoordinator) khi đó xử lý lại từng đơn bằng {@link #create} để mỗi khách nhận đúng lỗi của mình.
+     */
+    @Transactional
+    public List<OrderDto> createBatch(List<CheckoutCommand> commands) {
+        if (commands.stream().map(CheckoutCommand::customerId).distinct().count() != commands.size()) {
+            throw new IllegalArgumentException("Một lô không được có hai đơn của cùng một khách");
+        }
+        // 1) Khóa giỏ theo mã khách tăng dần (thứ tự khóa cố định giữa các lô) và đọc món.
+        Map<Long, Map<Long, Integer>> carts = new HashMap<>();
+        commands.stream().map(CheckoutCommand::customerId).sorted().forEach(customerId -> {
+            Map<Long, Integer> cart = cartService.getItemsForCheckout(customerId);
+            if (cart.isEmpty()) throw BusinessException.invalid("EMPTY_CART", "Giỏ hàng đang rỗng.");
+            carts.put(customerId, cart);
+        });
+        // 2) Phần không tranh chấp: header đơn và dọn giỏ của từng khách.
+        List<Order> saved = new ArrayList<>(commands.size());
+        Map<Long, Integer> total = new HashMap<>();
+        for (CheckoutCommand command : commands) {
+            saved.add(orders.save(newOrder(command.customerId(), command.input())));
+            cartService.clearCart(command.customerId());
+            carts.get(command.customerId()).forEach((foodId, quantity) -> total.merge(foodId, quantity, Integer::sum));
+        }
+        // 3) Vùng tranh chấp: trừ kho MỘT lần mỗi món cho tổng của cả lô, theo mã món tăng dần.
+        Map<Long, FoodDto> reserved = foodService.reserveStock(total);
+        List<OrderDto> result = new ArrayList<>(commands.size());
+        for (int i = 0; i < commands.size(); i++) {
+            Order order = saved.get(i);
+            carts.get(commands.get(i).customerId()).forEach((foodId, quantity) -> {
+                FoodDto food = reserved.get(foodId);
+                addItem(order, food, food.price(), quantity);
+            });
+            result.add(OrderDto.fromEntity(order));
+        }
+        return result;
+    }
 
     // Checkout runs atomically.
     @Transactional
