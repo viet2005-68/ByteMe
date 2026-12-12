@@ -9,6 +9,7 @@ import org.example.dto.OrderPage;
 import org.example.dto.StatusRequest;
 import org.example.entity.OrderStatus;
 import org.example.entity.OrderType;
+import org.example.service.CheckoutCoordinator;
 import org.example.service.OrderService;
 import org.example.shared.api.AuthenticatedUser;
 import org.springframework.http.CacheControl;
@@ -25,12 +26,14 @@ import java.net.URI;
 public class OrderController {
 
     private final OrderService orderService;
+    private final CheckoutCoordinator checkout;
 
     @PostMapping
     public ResponseEntity<OrderDto> create(@AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CreateOrderRequest request) {
         // Use the authenticated customer's ID.
-        OrderDto order = orderService.create(CurrentUser.id(user), request);
+        // Pha 2 (ADR-07): đặt đơn qua bộ gộp lô; lỗi nghiệp vụ trả về y như trước.
+        OrderDto order = checkout.submit(CurrentUser.id(user), request);
         // Return the new order's location.
         return ResponseEntity.created(URI.create("/api/orders/" + order.id()))
                 .cacheControl(CacheControl.noStore()).body(order);

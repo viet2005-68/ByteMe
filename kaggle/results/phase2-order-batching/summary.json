@@ -1,0 +1,652 @@
+{
+  "checkout/master": {
+    "scenario": "checkout",
+    "variant": "master",
+    "runs": 3,
+    "p50": 1350.007061,
+    "p95": 3003.8075938,
+    "p99": 3344.5341044,
+    "rps": 144.98333333333332,
+    "rps_ok": 142.84444444444443,
+    "error_rate": 0.01656148403136355,
+    "p95_runs": [
+      3381,
+      3004,
+      3004
+    ],
+    "cpu_java": 151.9,
+    "cpu_mysqld": 37.2,
+    "cpu_total": 56.8,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1967.960064,
+    "startup_s": 19.7,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 47.394444444444446,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 2848.99060745,
+        "error_rate": 0.014285714285714285
+      },
+      "order": {
+        "p95": 3135.7370742,
+        "error_rate": 0.02111302352266208
+      }
+    }
+  },
+  "order-mixed/master": {
+    "scenario": "order-mixed",
+    "variant": "master",
+    "runs": 3,
+    "p50": 1212.032367,
+    "p95": 3012.3005858,
+    "p99": 3387.272651319994,
+    "rps": 190.11666666666667,
+    "rps_ok": 187.3388888888889,
+    "error_rate": 0.01946700869317372,
+    "p95_runs": [
+      3199,
+      3004,
+      3012
+    ],
+    "cpu_java": 179.9,
+    "cpu_mysqld": 44.7,
+    "cpu_total": 66.5,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1966.727168,
+    "startup_s": 18.5,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 38.577777777777776,
+    "verified_cache_hit_rate": 0.00199203187250996,
+    "endpoints": {
+      "add": {
+        "p95": 3009.1625068,
+        "error_rate": 0.025054764512595838
+      },
+      "confirm": {
+        "p95": 2178.6307953999994,
+        "error_rate": 0.004962779156327543
+      },
+      "detail": {
+        "p95": 2624.428,
+        "error_rate": 0.008595988538681949
+      },
+      "history": {
+        "p95": 2398.4189795,
+        "error_rate": 0.009214016473544605
+      },
+      "order": {
+        "p95": 3335.248711349999,
+        "error_rate": 0.029846659364731652
+      },
+      "queue": {
+        "p95": 1981.2425705999997,
+        "error_rate": 0.002976190476190476
+      },
+      "status": {
+        "p95": 2343.147515,
+        "error_rate": 0.0058374494836102376
+      }
+    }
+  },
+  "checkout/batch-w4": {
+    "scenario": "checkout",
+    "variant": "batch-w4",
+    "runs": 3,
+    "p50": 419.010514,
+    "p95": 1096.0598355,
+    "p99": 1560.20757618,
+    "rps": 404.23333333333335,
+    "rps_ok": 404.2277777777778,
+    "error_rate": 1.3743437508589648e-05,
+    "p95_runs": [
+      1096,
+      1078,
+      1099
+    ],
+    "cpu_java": 209.6,
+    "cpu_mysqld": 61.2,
+    "cpu_total": 78.9,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1924.7104,
+    "startup_s": 18.5,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 134.74444444444444,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 930.3872243999998,
+        "error_rate": 2.0615156262884473e-05
+      },
+      "order": {
+        "p95": 1273.47259995,
+        "error_rate": 0
+      }
+    }
+  },
+  "order-mixed/batch-w1": {
+    "scenario": "order-mixed",
+    "variant": "batch-w1",
+    "runs": 3,
+    "p50": 118.129077,
+    "p95": 4016.4280249000003,
+    "p99": 5152.186757220001,
+    "rps": 393.8611111111111,
+    "rps_ok": 392.33888888888885,
+    "error_rate": 0.003890728476821192,
+    "p95_runs": [
+      3834,
+      4016,
+      4067
+    ],
+    "cpu_java": 228.2,
+    "cpu_mysqld": 85.2,
+    "cpu_total": 90.7,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1944.322048,
+    "startup_s": 18.5,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 56.53333333333333,
+    "verified_cache_hit_rate": 0.00199203187250996,
+    "endpoints": {
+      "add": {
+        "p95": 383.5390065,
+        "error_rate": 0
+      },
+      "confirm": {
+        "p95": 241.37355000000002,
+        "error_rate": 0
+      },
+      "detail": {
+        "p95": 118.9534803,
+        "error_rate": 0
+      },
+      "history": {
+        "p95": 223.52886299999983,
+        "error_rate": 0
+      },
+      "order": {
+        "p95": 5267.0185405,
+        "error_rate": 0.026220095693779904
+      },
+      "queue": {
+        "p95": 275.009697,
+        "error_rate": 0
+      },
+      "status": {
+        "p95": 214.85507384999994,
+        "error_rate": 0
+      }
+    }
+  },
+  "browse/master": {
+    "scenario": "browse",
+    "variant": "master",
+    "runs": 3,
+    "p50": 88.9169435,
+    "p95": 268.6751048,
+    "p99": 391.7114129299999,
+    "rps": 1582.0,
+    "rps_ok": 1582.0,
+    "error_rate": 0,
+    "p95_runs": [
+      269,
+      255,
+      269
+    ],
+    "cpu_java": 273.2,
+    "cpu_mysqld": 42.1,
+    "cpu_total": 98.6,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1897.63584,
+    "startup_s": 18.5,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 0.0,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "cart": {
+        "p95": 320.2515529,
+        "error_rate": 0
+      },
+      "category": {
+        "p95": 227.99832744999975,
+        "error_rate": 0
+      },
+      "detail": {
+        "p95": 238.99152439999997,
+        "error_rate": 0
+      },
+      "foods": {
+        "p95": 215.527553,
+        "error_rate": 0
+      },
+      "search": {
+        "p95": 281.926507,
+        "error_rate": 0
+      }
+    }
+  },
+  "checkout-spread/batch-w1": {
+    "scenario": "checkout-spread",
+    "variant": "batch-w1",
+    "runs": 3,
+    "p50": 97.549017,
+    "p95": 2323.3321868,
+    "p99": 2759.5567289199994,
+    "rps": 390.85,
+    "rps_ok": 390.85,
+    "error_rate": 0,
+    "p95_runs": [
+      2301,
+      2323,
+      2441
+    ],
+    "cpu_java": 205.1,
+    "cpu_mysqld": 56.9,
+    "cpu_total": 76.3,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1928.114176,
+    "startup_s": 18.6,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 130.28333333333333,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 156.77746815,
+        "error_rate": 0
+      },
+      "order": {
+        "p95": 2674.728235,
+        "error_rate": 0
+      }
+    }
+  },
+  "order-lifecycle/batch-w1": {
+    "scenario": "order-lifecycle",
+    "variant": "batch-w1",
+    "runs": 3,
+    "p50": 151.40920849999998,
+    "p95": 4976.555243049999,
+    "p99": 5352.154532959999,
+    "rps": 238.34444444444443,
+    "rps_ok": 235.60555555555555,
+    "error_rate": 0.009615384615384616,
+    "p95_runs": [
+      5005,
+      4936,
+      4977
+    ],
+    "cpu_java": 175.2,
+    "cpu_mysqld": 47.8,
+    "cpu_total": 67.0,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1962.63936,
+    "startup_s": 18.5,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 58.18888888888889,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 355.59117479999924,
+        "error_rate": 0
+      },
+      "cancel": {
+        "p95": 496.602467,
+        "error_rate": 0
+      },
+      "complete": {
+        "p95": 76.76959980000001,
+        "error_rate": 0
+      },
+      "confirm": {
+        "p95": 138.0349222,
+        "error_rate": 0
+      },
+      "order": {
+        "p95": 5326.796719800001,
+        "error_rate": 0.03772175536881419
+      },
+      "processing": {
+        "p95": 92.0635766,
+        "error_rate": 0
+      }
+    }
+  },
+  "order-lifecycle/master": {
+    "scenario": "order-lifecycle",
+    "variant": "master",
+    "runs": 3,
+    "p50": 1393.0973490000001,
+    "p95": 3192.77168585,
+    "p99": 3458.081264809999,
+    "rps": 136.54444444444445,
+    "rps_ok": 134.95000000000002,
+    "error_rate": 0.011677109610220523,
+    "p95_runs": [
+      3163,
+      3216,
+      3193
+    ],
+    "cpu_java": 149.8,
+    "cpu_mysqld": 37.0,
+    "cpu_total": 56.3,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1976.328192,
+    "startup_s": 18.6,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 33.96666666666667,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 3186.735507,
+        "error_rate": 0.011665068712048577
+      },
+      "cancel": {
+        "p95": 3320.2810896,
+        "error_rate": 0.01017394158188382
+      },
+      "complete": {
+        "p95": 2821.6996495,
+        "error_rate": 0.011705685618729096
+      },
+      "confirm": {
+        "p95": 2829.2247119,
+        "error_rate": 0.011479173499508036
+      },
+      "order": {
+        "p95": 3364.6855693999996,
+        "error_rate": 0.011479385610347614
+      },
+      "processing": {
+        "p95": 2851.5300746499997,
+        "error_rate": 0.013003901170351105
+      }
+    }
+  },
+  "checkout-spread/master": {
+    "scenario": "checkout-spread",
+    "variant": "master",
+    "runs": 3,
+    "p50": 851.923481,
+    "p95": 2048.753775,
+    "p99": 2705.574601749999,
+    "rps": 211.18333333333334,
+    "rps_ok": 209.8388888888889,
+    "error_rate": 0.006366243127351169,
+    "p95_runs": [
+      1986,
+      2049,
+      2094
+    ],
+    "cpu_java": 182.1,
+    "cpu_mysqld": 51.0,
+    "cpu_total": 68.4,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1934.503936,
+    "startup_s": 18.5,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 69.97222222222223,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 1913.7454734499995,
+        "error_rate": 0.006173822990520194
+      },
+      "order": {
+        "p95": 2219.2321014999998,
+        "error_rate": 0.00599794807039697
+      }
+    }
+  },
+  "browse/batch-w4": {
+    "scenario": "browse",
+    "variant": "batch-w4",
+    "runs": 3,
+    "p50": 87.009054,
+    "p95": 261.5048419999999,
+    "p99": 382.0080071400008,
+    "rps": 1601.361111111111,
+    "rps_ok": 1601.361111111111,
+    "error_rate": 0,
+    "p95_runs": [
+      254,
+      266,
+      262
+    ],
+    "cpu_java": 271.9,
+    "cpu_mysqld": 42.5,
+    "cpu_total": 98.7,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1901.817856,
+    "startup_s": 18.4,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 0.0,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "cart": {
+        "p95": 299.048904,
+        "error_rate": 0
+      },
+      "category": {
+        "p95": 230.6321955,
+        "error_rate": 0
+      },
+      "detail": {
+        "p95": 228.30288179999997,
+        "error_rate": 0
+      },
+      "foods": {
+        "p95": 217.4793965,
+        "error_rate": 0
+      },
+      "search": {
+        "p95": 279.39736100000005,
+        "error_rate": 0
+      }
+    }
+  },
+  "order-mixed/batch-w4": {
+    "scenario": "order-mixed",
+    "variant": "batch-w4",
+    "runs": 3,
+    "p50": 536.8738055,
+    "p95": 1426.9717211999998,
+    "p99": 1961.019405280003,
+    "rps": 386.35555555555555,
+    "rps_ok": 386.3,
+    "error_rate": 8.58663918942126e-05,
+    "p95_runs": [
+      1484,
+      1427,
+      1420
+    ],
+    "cpu_java": 233.1,
+    "cpu_mysqld": 78.1,
+    "cpu_total": 89.0,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1944.45312,
+    "startup_s": 18.6,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 86.68333333333334,
+    "verified_cache_hit_rate": 0.00199203187250996,
+    "endpoints": {
+      "add": {
+        "p95": 1172.7539065499989,
+        "error_rate": 0.0001584685598377282
+      },
+      "confirm": {
+        "p95": 765.6022704999983,
+        "error_rate": 0
+      },
+      "detail": {
+        "p95": 778.6987396999996,
+        "error_rate": 0
+      },
+      "history": {
+        "p95": 788.3213158000003,
+        "error_rate": 9.266123054114158e-05
+      },
+      "order": {
+        "p95": 1869.898816,
+        "error_rate": 0
+      },
+      "queue": {
+        "p95": 798.0689665,
+        "error_rate": 0
+      },
+      "status": {
+        "p95": 753.2735400499998,
+        "error_rate": 0
+      }
+    }
+  },
+  "order-lifecycle/batch-w4": {
+    "scenario": "order-lifecycle",
+    "variant": "batch-w4",
+    "runs": 3,
+    "p50": 727.1664949999999,
+    "p95": 1916.277704,
+    "p99": 2569.8085194600003,
+    "rps": 250.98888888888888,
+    "rps_ok": 250.9611111111111,
+    "error_rate": 0.0001106733365797512,
+    "p95_runs": [
+      1899,
+      1916,
+      1937
+    ],
+    "cpu_java": 180.1,
+    "cpu_mysqld": 48.9,
+    "cpu_total": 67.5,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1989.48864,
+    "startup_s": 18.5,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 62.72222222222222,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 1696.2666616,
+        "error_rate": 0.00018143880976140796
+      },
+      "cancel": {
+        "p95": 1879.6253944,
+        "error_rate": 0.000354924578527063
+      },
+      "complete": {
+        "p95": 1317.597615,
+        "error_rate": 0
+      },
+      "confirm": {
+        "p95": 1379.88137945,
+        "error_rate": 0.00017683465959328028
+      },
+      "order": {
+        "p95": 2427.11418385,
+        "error_rate": 0
+      },
+      "processing": {
+        "p95": 1356.09153225,
+        "error_rate": 0.00017686593562079943
+      }
+    }
+  },
+  "checkout-spread/batch-w4": {
+    "scenario": "checkout-spread",
+    "variant": "batch-w4",
+    "runs": 3,
+    "p50": 398.704173,
+    "p95": 1393.04951325,
+    "p99": 1775.4473103999999,
+    "rps": 393.3666666666667,
+    "rps_ok": 393.3666666666667,
+    "error_rate": 0,
+    "p95_runs": [
+      1428,
+      1393,
+      1220
+    ],
+    "cpu_java": 210.8,
+    "cpu_mysqld": 61.9,
+    "cpu_total": 79.4,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1937.481728,
+    "startup_s": 18.8,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 131.12222222222223,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 718.7299881,
+        "error_rate": 0
+      },
+      "order": {
+        "p95": 1638.6939522500004,
+        "error_rate": 0
+      }
+    }
+  },
+  "checkout/batch-w1": {
+    "scenario": "checkout",
+    "variant": "batch-w1",
+    "runs": 3,
+    "p50": 102.093278,
+    "p95": 2226.94191305,
+    "p99": 2806.3163607499996,
+    "rps": 397.3,
+    "rps_ok": 397.3,
+    "error_rate": 0,
+    "p95_runs": [
+      2288,
+      2224,
+      2227
+    ],
+    "cpu_java": 205.9,
+    "cpu_mysqld": 58.1,
+    "cpu_total": 76.3,
+    "deadlocks": 0,
+    "java_rss_mb_max": 1910.185984,
+    "startup_s": 18.6,
+    "invariant_broken": 0,
+    "units_lost": 0,
+    "empty_orders": 0,
+    "orders_ok_per_s": 132.43333333333334,
+    "verified_cache_hit_rate": 0.0,
+    "endpoints": {
+      "add": {
+        "p95": 161.7367995,
+        "error_rate": 0
+      },
+      "order": {
+        "p95": 2738.45858295,
+        "error_rate": 0
+      }
+    }
+  }
+}

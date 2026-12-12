@@ -42,7 +42,22 @@ BASE_ENV = {
 JVM_OPTS = ["-Xms2g", "-Xmx6g"]
 
 # Kịch bản cần bench-seed.sql (2.000 khách benchmark, tồn kho lớn).
-NEEDS_BENCH_SEED = {"mixed-distinct", "checkout"}
+NEEDS_BENCH_SEED = {"mixed-distinct", "checkout", "checkout-spread", "order-lifecycle", "order-mixed"}
+
+# Bất biến dữ liệu, kiểm tra trước và sau mỗi lượt (mysql -N -B):
+#  - mỗi món: tồn kho + tổng số lượng trong các đơn chưa hủy phải KHÔNG ĐỔI
+#    (đặt đơn trừ kho bao nhiêu thì dòng đơn ghi bấy nhiêu; hủy đơn hoàn đúng phần đã trừ);
+#  - không có đơn rỗng; không món nào tồn kho âm.
+INVARIANT_SQL = """
+SELECT CONCAT('food:', f.id), f.stock_quantity + COALESCE((SELECT SUM(oi.quantity) FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id WHERE oi.food_id = f.id AND o.status <> 'CANCELLED'), 0)
+FROM foods f ORDER BY f.id;
+SELECT 'empty_orders', COUNT(*) FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id);
+SELECT 'negative_stock', COUNT(*) FROM foods WHERE stock_quantity < 0;
+SELECT 'orders', COUNT(*) FROM orders;
+SELECT 'cancelled', COUNT(*) FROM orders WHERE status = 'CANCELLED';
+SELECT 'completed', COUNT(*) FROM orders WHERE status = 'COMPLETED';
+"""
 
 # Metrics phía server lấy từ /actuator/prometheus (chỉ có ở jar pha 2).
 PROM_KEYS = {
@@ -64,6 +79,32 @@ def mysql(cmd, sql_file=None, sql=None, database=None):
     err = "\n".join(l for l in err.splitlines() if "Using a password" not in l)
     if res.returncode != 0:
         raise RuntimeError(f"mysql lỗi ({sql_file or sql[:60]}): {err}")
+
+
+def query(a, sql):
+    args = shlex.split(a.mysql_cmd) + ["-N", "-B", a.db]
+    res = subprocess.run(args, input=sql.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if res.returncode != 0:
+        raise RuntimeError(f"mysql lỗi: {res.stderr.decode(errors='replace')}")
+    out = {}
+    for line in res.stdout.decode().splitlines():
+        k, _, v = line.partition("\t")
+        out[k] = int(float(v)) if v not in ("", "NULL") else 0
+    return out
+
+
+def check_invariants(before, after):
+    foods = [k for k in before if k.startswith("food:")]
+    broken = [k for k in foods if before[k] != after.get(k)]
+    return {
+        "foods_conservation_broken": len(broken),
+        "units_lost": sum(abs(before[k] - after.get(k, 0)) for k in broken),
+        "empty_orders": after.get("empty_orders", 0) - before.get("empty_orders", 0),
+        "negative_stock": after.get("negative_stock", 0),
+        "orders_created": after.get("orders", 0) - before.get("orders", 0),
+        "orders_cancelled": after.get("cancelled", 0) - before.get("cancelled", 0),
+        "orders_completed": after.get("completed", 0) - before.get("completed", 0),
+    }
 
 
 def reset_database(a, schema, bench_seed):
@@ -132,6 +173,10 @@ class CpuSampler(threading.Thread):
                     except psutil.Error:
                         pass
             row = {"t": time.time(), "total": psutil.cpu_percent(None)}
+            try:
+                row["java_rss_mb"] = procs["java"].memory_info().rss / 1e6 if "java" in procs else None
+            except psutil.Error:
+                row["java_rss_mb"] = None
             for k, p in procs.items():
                 try:
                     row[k] = p.cpu_percent(None)
@@ -164,7 +209,11 @@ STAGE_SECONDS = 180
 
 def summarize_k6(path, time_scale):
     m = json.load(open(path))["metrics"]
-    main = "{scenario:default}" if "http_req_duration{scenario:default}" in m else ""
+    main = ""
+    for tag in ("{phase:main}", "{scenario:default}"):
+        if m.get("http_reqs" + tag, {}).get("count"):
+            main = tag
+            break
     dur = m.get("http_req_duration" + main, {})
     reqs = m.get("http_reqs" + main, {})
     failed = m.get("http_req_failed" + main, {})
@@ -196,6 +245,10 @@ def run_once(a, variant, scenario, rep):
     raw = os.path.join(a.out, "raw")
     os.makedirs(raw, exist_ok=True)
     reset_database(a, schema, scenario in NEEDS_BENCH_SEED)
+    if a.reset_cmd:
+        # Dọn trạng thái ngoài MySQL (cache Redis, hàng đợi RabbitMQ) để lượt trước không ảnh hưởng lượt sau.
+        subprocess.run(a.reset_cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    before = query(a, INVARIANT_SQL)
 
     env = os.environ.copy()
     env.update(BASE_ENV)
@@ -232,6 +285,7 @@ def run_once(a, variant, scenario, rep):
             os.killpg(proc.pid, signal.SIGKILL)
         server_log.close()
 
+    invariants = check_invariants(before, query(a, INVARIANT_SQL))
     with open(os.path.join(raw, tag + ".cpu.json"), "w") as f:
         json.dump(sampler.samples, f)
     busy = [s for s in sampler.samples if s.get("k6") is not None]
@@ -245,15 +299,18 @@ def run_once(a, variant, scenario, rep):
         "variant": name, "scenario": scenario, "rep": rep, "startup_s": round(startup_s, 1),
         "k6_exit": k6_exit, **summarize_k6(summary, a.time_scale),
         "cpu_avg": {k: avg(k) for k in ("total", "java", "mysqld", "k6")},
+        "java_rss_mb_max": max((s["java_rss_mb"] for s in sampler.samples if s.get("java_rss_mb")), default=None),
         "server_errors": server_text.count(" ERROR "),
         "deadlocks": server_text.count("Deadlock found"),
         "prometheus": prom,
+        "invariants": invariants,
         "time_scale": a.time_scale, "vu_scale": a.vu_scale,
     }
     with open(os.path.join(a.out, "results.jsonl"), "a") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
     log(f"{tag}: p95={record['p95']:.0f} ms rps={record['rps']:.1f} lỗi={record['error_rate']*100:.2f}% "
-        f"cpu(java)={record['cpu_avg']['java']} deadlocks={record['deadlocks']}")
+        f"cpu(java)={record['cpu_avg']['java']} deadlocks={record['deadlocks']} "
+        f"bất_biến_hỏng={invariants['foods_conservation_broken']} đơn_mới={invariants['orders_created']}")
     return record
 
 
@@ -288,6 +345,7 @@ def main():
     p.add_argument("--private-key", required=True)
     p.add_argument("--public-key", required=True)
     p.add_argument("--k6", default="k6")
+    p.add_argument("--reset-cmd", default="", help="lệnh shell chạy trước mỗi lượt, vd. xóa Redis/RabbitMQ")
     p.add_argument("--time-scale", type=float, default=1.0)
     p.add_argument("--vu-scale", type=float, default=1.0)
     p.add_argument("--settle", type=float, default=5.0, help="giây chờ sau khi server lên")

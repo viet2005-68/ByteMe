@@ -19,6 +19,7 @@ import org.example.controller.OrderController;
 import org.example.dto.OrderDto;
 import org.example.dto.OrderPage;
 import org.example.entity.*;
+import org.example.service.CheckoutCoordinator;
 import org.example.service.OrderService;
 import org.example.platform.security.LoginRateLimiter;
 import org.example.shared.api.Role;
@@ -33,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrderWebTest {
     @Autowired MockMvc http;
     @MockitoBean OrderService service;
+    @MockitoBean CheckoutCoordinator checkout;
     @MockitoBean JwtDecoder decoder;
     @MockitoBean LoginRateLimiter limiter;
 
@@ -42,6 +44,8 @@ class OrderWebTest {
         }
         token("fixture", "customer-a", Role.CUSTOMER);
         when(decoder.decode("invalid")).thenThrow(new BadJwtException("invalid"));
+        // Bộ gộp lô (ADR-07) có test riêng; ở đây chuyển thẳng sang service để kiểm tầng web.
+        when(checkout.submit(anyLong(), any())).thenAnswer(call -> service.create(call.getArgument(0), call.getArgument(1)));
     }
 
     private void token(String value, String subject, Role role) {

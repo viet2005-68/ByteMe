@@ -92,6 +92,13 @@ public class GlobalErrors {
                 .body(new ApiError(503, "SERVICE_UNAVAILABLE", "Hệ thống đang quá tải, vui lòng thử lại sau.", r.getRequestURI()));
     }
 
+    // Hàng đợi đặt đơn theo lô đầy hoặc chờ quá lâu (ADR-07).
+    @ExceptionHandler(ServiceBusyException.class)
+    ResponseEntity<ApiError> busy(ServiceBusyException e, HttpServletRequest r) {
+        return ResponseEntity.status(503).header("Retry-After", "1").cacheControl(CacheControl.noStore())
+                .body(new ApiError(503, e.code(), e.getMessage(), r.getRequestURI()));
+    }
+
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     ResponseEntity<ApiError> media(HttpServletRequest r) {
         return error(r, 415, "UNSUPPORTED_MEDIA_TYPE", "Chỉ hỗ trợ application/json.");

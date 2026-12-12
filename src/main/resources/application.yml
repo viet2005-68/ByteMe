@@ -140,3 +140,15 @@ springdoc:
     # Swagger UI đọc OpenAPI viết tay thay vì tài liệu sinh tự động.
     url: /openapi.yaml
     disable-swagger-default-url: true
+byteme:
+  orders:
+    # Pha 2 (ADR-07): đặt đơn theo lô. Nhiều đơn đang chờ được đặt trong một transaction, mỗi món
+    # bị khóa/trừ kho một lần cho cả lô, một lần COMMIT. Lỗi bất kỳ -> đặt lại từng đơn như cũ.
+    batching:
+      enabled: ${ORDER_BATCHING_ENABLED:true}
+      # Số luồng xử lý lô (cũng là số kết nối DB tối đa mà đặt đơn chiếm).
+      workers: ${ORDER_BATCHING_WORKERS:4}
+      max-batch: ${ORDER_BATCHING_MAX_BATCH:32}
+      # Hàng đợi đầy hoặc chờ trong hàng quá lâu thì trả 503 + Retry-After.
+      max-queue: ${ORDER_BATCHING_MAX_QUEUE:2000}
+      max-queue-wait: ${ORDER_BATCHING_MAX_QUEUE_WAIT:5s}

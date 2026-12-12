@@ -38,6 +38,16 @@ public class AdapterConfiguration {
         });
         return bulkhead;
     }
+    // Pha 2 (ADR-07): số đo của bộ đặt đơn theo lô.
+    @Bean io.micrometer.core.instrument.binder.MeterBinder checkoutBatchingMetrics(org.example.service.CheckoutCoordinator checkout) {
+        return registry -> {
+            Gauge.builder("byteme.orders.batching.queued", checkout, c -> c.queued()).description("Số yêu cầu đặt đơn đang chờ trong hàng").register(registry);
+            FunctionCounter.builder("byteme.orders.batching.batches", checkout, c -> c.batchCount()).description("Số lô (>= 2 đơn) đã COMMIT").register(registry);
+            FunctionCounter.builder("byteme.orders.batching.orders", checkout, c -> c.batchedOrderCount()).description("Số đơn được đặt trong các lô").register(registry);
+            FunctionCounter.builder("byteme.orders.batching.fallbacks", checkout, c -> c.fallbackCount()).description("Số lô phải đặt lại từng đơn").register(registry);
+            FunctionCounter.builder("byteme.orders.batching.rejected", checkout, c -> c.rejectedCount()).description("Số yêu cầu bị trả 503 (hàng đợi đầy/chờ quá lâu)").register(registry);
+        };
+    }
     // Pha 2 (ADR-06): Cache(Bulkhead(BCrypt)). Lần đăng nhập khớp cache kết quả xác thực đúng không phải
     // xếp hàng chờ permit băm; lần không khớp mới đi qua bulkhead. TTL = 0 tắt cache.
     @Bean PasswordHasher passwordHasher(HashingBulkhead bulkhead,
