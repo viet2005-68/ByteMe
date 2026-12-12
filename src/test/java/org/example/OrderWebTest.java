@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.example.common.CheckoutBusyException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -21,6 +22,7 @@ import org.example.dto.OrderPage;
 import org.example.entity.*;
 import org.example.service.OrderService;
 import org.example.service.IdempotentCheckoutService;
+import org.example.service.CheckoutAdmission;
 import org.example.platform.security.LoginRateLimiter;
 import org.example.shared.api.Role;
 import static org.mockito.ArgumentMatchers.*;
@@ -30,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(OrderController.class)
 @ActiveProfiles("test")
-@Import(SecurityConfiguration.class)
+@Import({SecurityConfiguration.class, CheckoutAdmission.class})
 class OrderWebTest {
     @Autowired MockMvc http;
     @MockitoBean OrderService service;
@@ -102,6 +104,15 @@ class OrderWebTest {
                 .andExpect(status().isCreated()).andExpect(header().string("Location", "/api/orders/1001"));
         verify(idempotentCheckout).create(eq(4L), eq("retry-1"), any());
         verify(service, never()).create(anyLong(), any());
+    }
+
+    @Test void busyCheckoutReturnsRetryAfter() throws Exception {
+        when(service.create(anyLong(), any())).thenThrow(new CheckoutBusyException());
+        http.perform(post("/api/orders").header("Authorization", "Bearer customer").contentType("application/json")
+                .content("{\"orderType\":\"DINE_IN\",\"tableNumber\":\"B05\",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isServiceUnavailable()).andExpect(header().string("Retry-After", "1"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("CHECKOUT_BUSY"));
     }
 
     @Test void listAndDetailReturnPageAndSnapshot() throws Exception {

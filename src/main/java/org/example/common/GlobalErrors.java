@@ -92,6 +92,12 @@ public class GlobalErrors {
                 .body(new ApiError(503, "SERVICE_UNAVAILABLE", "Hệ thống đang quá tải, vui lòng thử lại sau.", r.getRequestURI()));
     }
 
+    @ExceptionHandler(CheckoutBusyException.class)
+    ResponseEntity<ApiError> checkoutBusy(HttpServletRequest r) {
+        return ResponseEntity.status(503).header("Retry-After", "1").cacheControl(CacheControl.noStore())
+                .body(new ApiError(503, "CHECKOUT_BUSY", "Hệ thống đang bận, vui lòng thử lại sau.", r.getRequestURI()));
+    }
+
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     ResponseEntity<ApiError> media(HttpServletRequest r) {
         return error(r, 415, "UNSUPPORTED_MEDIA_TYPE", "Chỉ hỗ trợ application/json.");

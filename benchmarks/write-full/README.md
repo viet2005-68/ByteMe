@@ -35,3 +35,15 @@ và `byteme.checkout.first.lock.held` từ khi câu trừ kho đầu trả kết
 khi transaction hoàn tất. Dùng `telemetry-summary.py <thư-mục-kết-quả>` để lấy
 trung bình từng lượt; đây không phải thời gian khóa được cấp/nhả chính xác tại
 MySQL và không phải P95.
+
+Để kiểm tra 500 khách khác nhau cùng gửi một lần checkout mua món #1 chỉ còn
+50 suất, dùng `BYTEME_WRITE_MODES=storm BYTEME_VU_SCALE=1`. Script chuẩn bị
+500 giỏ trước, rồi chạy 500 VU mỗi VU đúng một lần. Các ngưỡng kỳ vọng 50 đơn,
+450 `INSUFFICIENT_STOCK` và không lỗi kỹ thuật; nếu xuất hiện `503` hoặc
+`CONCURRENT_UPDATE`, k6 trả exit 99 và summary check trả lỗi. Script vẫn lưu
+SQL tồn kho, số khách còn giỏ và số đơn trùng trước khi dọn container.
+
+Kịch bản `storm` hiện gửi thêm ba luồng đọc tìm kiếm trong 5 giây để quan sát
+ảnh hưởng lên API đọc; số liệu này được ghi ở `browse_during_checkout_duration`
+và `browse_during_checkout_errors`. Lần thử gốc không có luồng đọc, nên không
+so sánh trực tiếp số đó với lượt cũ.

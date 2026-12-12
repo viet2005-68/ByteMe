@@ -108,6 +108,11 @@ auth:
     # 0s = tắt. Đổi mật khẩu tự vô hiệu mục cũ vì khóa cache là hash đã lưu.
     verified-cache-ttl: ${AUTH_VERIFIED_CACHE_TTL:5m}
     verified-cache-max-entries: ${AUTH_VERIFIED_CACHE_MAX_ENTRIES:10000}
+byteme:
+  checkout:
+    max-concurrency: ${CHECKOUT_MAX_CONCURRENCY:32}
+    queue-size: ${CHECKOUT_QUEUE_SIZE:500}
+    max-wait: ${CHECKOUT_MAX_WAIT:4s}
 management:
   health:
     redis:

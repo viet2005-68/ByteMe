@@ -43,7 +43,7 @@ SQL
  mysql byteme < src/main/resources/db/seed.sql
  mysql byteme < kaggle/bench/bench-seed.sql
  mysql byteme -e "UPDATE foods SET stock_quantity=1000000 WHERE id IN (1,2,3,4,5,7,8,9)"
- if [[ "$1" == stock ]]; then mysql byteme -e "UPDATE foods SET stock_quantity=50 WHERE id=1"; fi
+ if [[ "$1" == stock || "$1" == storm ]]; then mysql byteme -e "UPDATE foods SET stock_quantity=50 WHERE id=1"; fi
  docker exec "$redis_name" redis-cli FLUSHDB >/dev/null
 }
 DB_URL="jdbc:mysql://127.0.0.1:${mysql_port}/byteme?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC" DB_USERNAME=root DB_PASSWORD=bench-local \
@@ -57,7 +57,7 @@ for rep in $(seq 1 "$reps"); do
  for mode in ${BYTEME_WRITE_MODES:-cart hot distributed stock lifecycle race admin}; do
   echo "$(date -Iseconds) $mode repeat $rep"
   reset_data "$mode"
-  if [[ "$mode" == lifecycle ]]; then script=kaggle/k6/order-lifecycle.js; else script=kaggle/k6/write-suite.js; fi
+  if [[ "$mode" == lifecycle ]]; then script=kaggle/k6/order-lifecycle.js; elif [[ "$mode" == storm ]]; then script=kaggle/k6/checkout-contention-500.js; else script=kaggle/k6/write-suite.js; fi
   mysql --batch --raw byteme -e "SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_row_lock_waits','Innodb_row_lock_time')" > "$out/raw/$mode-$rep.locks-before.tsv"
   mysql --batch --raw byteme -e "SELECT EVENT_NAME, COUNT_STAR, SUM_TIMER_WAIT FROM performance_schema.events_transactions_summary_global_by_event_name" > "$out/raw/$mode-$rep.transactions-before.tsv"
   curl -fsS http://127.0.0.1:18080/actuator/prometheus > "$out/raw/$mode-$rep.prometheus-before" || true
@@ -70,13 +70,16 @@ for rep in $(seq 1 "$reps"); do
   mysql --batch --raw byteme -e "SELECT EVENT_NAME, COUNT_STAR, SUM_TIMER_WAIT FROM performance_schema.events_transactions_summary_global_by_event_name" > "$out/raw/$mode-$rep.transactions-after.tsv"
   curl -fsS http://127.0.0.1:18080/actuator/prometheus > "$out/raw/$mode-$rep.prometheus-after" || true
   [[ -s "$out/raw/$mode-$rep.json" ]] || { echo "Missing result $mode-$rep" >&2; exit 1; }
-  initial=1000000; [[ "$mode" == stock ]] && initial=50
+  initial=1000000; [[ "$mode" == stock || "$mode" == storm ]] && initial=50
   mysql --batch --raw byteme > "$out/raw/$mode-$rep.stock.tsv" <<SQL
 SELECT f.id, f.stock_quantity, COALESCE(SUM(CASE WHEN o.user_id BETWEEN 1001 AND 3000 AND o.status <> 'CANCELLED' THEN i.quantity ELSE 0 END),0) AS active_sold,
 CASE WHEN f.id=1 THEN $initial ELSE 1000000 END AS initial_stock
 FROM foods f LEFT JOIN order_items i ON i.food_id=f.id LEFT JOIN orders o ON o.id=i.order_id
 WHERE f.id IN (1,2,3,4,5,7,8,9) GROUP BY f.id,f.stock_quantity ORDER BY f.id;
 SELECT o.status, COUNT(*) FROM orders o WHERE o.user_id BETWEEN 1001 AND 3000 GROUP BY o.status;
+SELECT COUNT(DISTINCT c.user_id) AS customers_with_food_in_cart FROM carts c JOIN cart_items ci ON ci.cart_id=c.id WHERE c.user_id BETWEEN 1001 AND 1500 AND ci.food_id=1;
+SELECT COUNT(*) AS customers_with_duplicate_orders FROM (SELECT o.user_id FROM orders o WHERE o.user_id BETWEEN 1001 AND 1500 GROUP BY o.user_id HAVING COUNT(*) > 1) duplicates;
+SELECT COUNT(DISTINCT o.user_id) AS customers_with_order_and_cart FROM orders o JOIN carts c ON c.user_id=o.user_id JOIN cart_items ci ON ci.cart_id=c.id WHERE o.user_id BETWEEN 1001 AND 1500 AND ci.food_id=1;
 SELECT COUNT(*) AS invalid_admin_prices FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.user_id BETWEEN 1001 AND 3000 AND i.food_id=1 AND i.unit_price NOT IN (65000,66000);
 SQL
   python3 - "$out/raw/$mode-$rep.stock.tsv" "$out/raw/$mode-$rep.invariant.json" "$mode" <<'PY'

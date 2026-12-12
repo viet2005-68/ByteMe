@@ -158,6 +158,8 @@ bash scripts/issue-local-tokens.sh
 
 Checkout hỗ trợ header tùy chọn `Idempotency-Key` (1–128 ký tự ASCII hiển thị). Retry cùng khách, khóa và thông tin đặt trả cùng đơn với trạng thái hiện tại, kể cả khi giỏ đã đổi. Dùng lại khóa với thông tin khác trả `409 IDEMPOTENCY_KEY_REUSED`. Chỉ lần thành công mới giữ khóa; nếu checkout rollback có thể thử lại. Không tự động hết hạn khóa.
 
+Checkout giới hạn mỗi backend tối đa 32 transaction đồng thời, 500 request chờ tối đa 4 giây trước khi trả `503 CHECKOUT_BUSY` kèm `Retry-After: 1`. Điều chỉnh bằng `CHECKOUT_MAX_CONCURRENCY`, `CHECKOUT_QUEUE_SIZE`, `CHECKOUT_MAX_WAIT`; chọn giới hạn thấp hơn pool DB để giảm tranh chấp với API khác. Giới hạn áp dụng riêng từng backend, không phải giới hạn chung toàn hệ thống. Client nên retry có backoff và giữ nguyên `Idempotency-Key`.
+
 Với database hiện có, áp dụng [migration V8](src/main/resources/db/migration/V8__checkout_idempotency.sql) trước khi dùng header này.
 
 ```sh

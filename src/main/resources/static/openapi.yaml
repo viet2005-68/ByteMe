@@ -670,7 +670,8 @@ paths:
         trả 409 IDEMPOTENCY_KEY_REUSED. Khóa có 1–128 ký tự ASCII hiển thị.
         Không có khóa, retry sau khi giỏ đã dọn có thể trả EMPTY_CART.
         Deadlock/hết thời gian chờ khóa trả 409 CONCURRENT_UPDATE;
-        server không tự retry.
+        server không tự retry. Khi quá tải, trả 503 CHECKOUT_BUSY và Retry-After;
+        client nên chờ rồi retry với cùng Idempotency-Key.
       security:
         - bearerAuth: []
       parameters:
@@ -718,6 +719,17 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          description: Checkout quá tải hoặc tài nguyên không sẵn sàng; retry theo Retry-After.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Số giây tối thiểu trước khi thử lại.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     get:

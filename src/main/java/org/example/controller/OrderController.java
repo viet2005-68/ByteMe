@@ -11,6 +11,7 @@ import org.example.entity.OrderStatus;
 import org.example.entity.OrderType;
 import org.example.service.OrderService;
 import org.example.service.IdempotentCheckoutService;
+import org.example.service.CheckoutAdmission;
 import org.example.shared.api.AuthenticatedUser;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -27,14 +28,15 @@ public class OrderController {
 
     private final OrderService orderService;
     private final IdempotentCheckoutService idempotentCheckout;
+    private final CheckoutAdmission checkoutAdmission;
 
     @PostMapping
     public ResponseEntity<OrderDto> create(@AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CreateOrderRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String key) {
         long customerId = CurrentUser.id(user);
-        OrderDto order = key == null ? orderService.create(customerId, request)
-                : idempotentCheckout.create(customerId, key, request);
+        OrderDto order = checkoutAdmission.execute(() -> key == null ? orderService.create(customerId, request)
+                : idempotentCheckout.create(customerId, key, request));
         // Return the new order's location.
         return ResponseEntity.created(URI.create("/api/orders/" + order.id()))
                 .cacheControl(CacheControl.noStore()).body(order);
