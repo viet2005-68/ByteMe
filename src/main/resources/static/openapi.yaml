@@ -665,12 +665,24 @@ paths:
         Món không tồn tại trả 404 FOOD_NOT_FOUND, INACTIVE trả 409 FOOD_UNAVAILABLE,
         thiếu kho trả 409 INSUFFICIENT_STOCK. Không có phí giao hàng/thuế trong tổng.
         paymentMethod chỉ ghi nhận phương thức, không thực hiện thanh toán.
-        Chưa có idempotency key: gửi lại sau khi giỏ đã dọn trả EMPTY_CART.
-        Phase 1 không khóa hàng; checkout đồng thời có thể bán vượt kho hoặc tạo
-        đơn trùng từ cùng giỏ. Deadlock/hết thời gian chờ khóa trả 409 CONCURRENT_UPDATE;
+        Có thể gửi Idempotency-Key để retry an toàn: cùng khách, cùng khóa và
+        cùng thông tin đặt trả lại cùng đơn (trạng thái hiện tại); đổi thông tin
+        trả 409 IDEMPOTENCY_KEY_REUSED. Khóa có 1–128 ký tự ASCII hiển thị.
+        Không có khóa, retry sau khi giỏ đã dọn có thể trả EMPTY_CART.
+        Deadlock/hết thời gian chờ khóa trả 409 CONCURRENT_UPDATE;
         server không tự retry.
       security:
         - bearerAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Khóa retry duy nhất theo khách; giữ lại để gửi lại cùng yêu cầu.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[!-~]+$'
       requestBody:
         required: true
         content:

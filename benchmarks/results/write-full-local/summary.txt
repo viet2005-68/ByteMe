@@ -1,0 +1,36 @@
+
+admin: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=161.20
+  order: median_p95_ms=254.64
+  admin: median_p95_ms=203.33
+
+cart: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=47.07
+  update: median_p95_ms=43.52
+  remove: median_p95_ms=34.36
+
+distributed: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=42.04
+  order: median_p95_ms=49.10
+
+hot: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=143.59
+  order: median_p95_ms=229.81
+
+lifecycle: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=188.07
+  order: median_p95_ms=250.76
+  cancel: median_p95_ms=257.45
+  confirm: median_p95_ms=15.85
+  processing: median_p95_ms=18.07
+  complete: median_p95_ms=18.69
+
+race: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=277.16
+  order: median_p95_ms=337.62
+  cancel: median_p95_ms=84.66
+  confirm: median_p95_ms=69.57
+
+stock: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=28.38
+  order: median_p95_ms=60.00

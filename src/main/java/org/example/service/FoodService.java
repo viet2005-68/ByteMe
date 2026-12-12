@@ -1,6 +1,7 @@
 package org.example.service;
 
 import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.example.common.BusinessException;
 import org.example.dto.FoodDto;
 import org.example.dto.FoodRequest;
@@ -11,11 +12,14 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -28,6 +32,7 @@ public class FoodService {
     private final FoodRepository foodRepository;
     private final CategoryRepository categoryRepository;
     private final ApplicationEventPublisher events;
+    private final MeterRegistry meters;
 
     public record FoodMenuChanged(long foodId) {
     }
@@ -136,10 +141,27 @@ public class FoodService {
     @Transactional
     public Map<Long, FoodDto> reserveStock(Map<Long, Integer> quantities) {
         List<Long> ids = quantities.keySet().stream().sorted().toList();
+        boolean recordedFirstLock = false;
         for (Long id : ids) {
             int quantity = quantities.get(id);
-            if (foodRepository.decrementStock(id, quantity) == 0) {
+            long started = System.nanoTime();
+            int updated;
+            try {
+                updated = foodRepository.decrementStock(id, quantity);
+            } finally {
+                meters.timer("byteme.checkout.stock.statement").record(System.nanoTime() - started, TimeUnit.NANOSECONDS);
+            }
+            if (updated == 0) {
                 reserveStock(id, quantity);
+            }
+            if (!recordedFirstLock && TransactionSynchronizationManager.isSynchronizationActive()) {
+                long acquired = System.nanoTime();
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void afterCompletion(int status) {
+                        meters.timer("byteme.checkout.first.lock.held").record(System.nanoTime() - acquired, TimeUnit.NANOSECONDS);
+                    }
+                });
+                recordedFirstLock = true;
             }
         }
         return foodRepository.findSnapshots(ids).stream()

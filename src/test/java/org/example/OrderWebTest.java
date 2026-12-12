@@ -20,6 +20,7 @@ import org.example.dto.OrderDto;
 import org.example.dto.OrderPage;
 import org.example.entity.*;
 import org.example.service.OrderService;
+import org.example.service.IdempotentCheckoutService;
 import org.example.platform.security.LoginRateLimiter;
 import org.example.shared.api.Role;
 import static org.mockito.ArgumentMatchers.*;
@@ -33,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrderWebTest {
     @Autowired MockMvc http;
     @MockitoBean OrderService service;
+    @MockitoBean IdempotentCheckoutService idempotentCheckout;
     @MockitoBean JwtDecoder decoder;
     @MockitoBean LoginRateLimiter limiter;
 
@@ -89,6 +91,17 @@ class OrderWebTest {
                 .andExpect(jsonPath("$.userId").value(4)).andExpect(jsonPath("$.tableNumber").value("B05"));
         verify(service).create(eq(4L), eq(new org.example.dto.CreateOrderRequest(
                 OrderType.DINE_IN, "B05", null, null, null, PaymentMethod.CASH, null)));
+    }
+
+    @Test void creationWithIdempotencyKeyUsesRetrySafeService() throws Exception {
+        when(idempotentCheckout.create(eq(4L), eq("retry-1"), any()))
+                .thenReturn(order(OrderType.DINE_IN, OrderStatus.PENDING));
+        http.perform(post("/api/orders").header("Authorization", "Bearer customer")
+                .header("Idempotency-Key", "retry-1").contentType("application/json")
+                .content("{\"orderType\":\"DINE_IN\",\"tableNumber\":\"B05\",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isCreated()).andExpect(header().string("Location", "/api/orders/1001"));
+        verify(idempotentCheckout).create(eq(4L), eq("retry-1"), any());
+        verify(service, never()).create(anyLong(), any());
     }
 
     @Test void listAndDetailReturnPageAndSnapshot() throws Exception {

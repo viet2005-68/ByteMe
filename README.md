@@ -155,6 +155,15 @@ bash scripts/issue-local-tokens.sh
 ## 5. Quy trình Đặt hàng & Vòng đời đơn
 
 ### Tạo đơn hàng (`POST /api/orders`)
+
+Checkout hỗ trợ header tùy chọn `Idempotency-Key` (1–128 ký tự ASCII hiển thị). Retry cùng khách, khóa và thông tin đặt trả cùng đơn với trạng thái hiện tại, kể cả khi giỏ đã đổi. Dùng lại khóa với thông tin khác trả `409 IDEMPOTENCY_KEY_REUSED`. Chỉ lần thành công mới giữ khóa; nếu checkout rollback có thể thử lại. Không tự động hết hạn khóa.
+
+Với database hiện có, áp dụng [migration V8](src/main/resources/db/migration/V8__checkout_idempotency.sql) trước khi dùng header này.
+
+```sh
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE"' < src/main/resources/db/migration/V8__checkout_idempotency.sql
+```
+
 Client không gửi danh sách món hay đơn giá; hệ thống tự đọc từ giỏ hàng hiện tại và tính toán tổng tiền.
 
 - **Đơn ăn tại chỗ (`DINE_IN`):**

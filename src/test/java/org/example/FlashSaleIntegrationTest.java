@@ -109,7 +109,7 @@ class FlashSaleIntegrationTest {
         transactions.executeWithoutResult(transaction -> {
             for (String table : List.of("sales_report_daily", "sales_report_orders", "customer_notifications", "order_event_outbox",
                     "flash_sale_outbox", "flash_sale_order_requests", "flash_sales",
-                    "order_items", "orders", "cart_items", "carts", "foods", "categories", "users")) {
+                    "checkout_idempotency", "order_items", "orders", "cart_items", "carts", "foods", "categories", "users")) {
                 db.update("DELETE FROM " + table);
             }
             new ResourceDatabasePopulator(new ClassPathResource("db/seed.sql"))
