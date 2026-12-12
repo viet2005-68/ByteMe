@@ -12,6 +12,9 @@ SCENARIO_NOTES = {
     "mixed-distinct": "Như phase1-mixed nhưng login bằng 2.000 tài khoản khác nhau (hash riêng)",
     "browse": "Chỉ đọc: thực đơn, lọc danh mục, tìm kiếm, chi tiết món, giỏ hàng",
     "checkout": "Ghi: thêm 2 món (1 món hot) vào giỏ rồi đặt đơn, mỗi VU một khách",
+    "checkout-spread": "Ghi: như checkout nhưng 2 món ngẫu nhiên, không có món hot",
+    "order-lifecycle": "Vòng đời đơn: thêm món #1, đặt đơn, rồi hủy hoặc nhân viên xác nhận -> PROCESSING -> COMPLETED",
+    "order-mixed": "Hỗn hợp đồng thời: đặt đơn có món hot (tới 500 VU) + 20 nhân viên xử lý hàng đợi + 50 khách xem lịch sử đơn",
 }
 
 
@@ -54,6 +57,12 @@ def main():
             "cpu_mysqld": med([r["cpu_avg"]["mysqld"] for r in rs]),
             "cpu_total": med([r["cpu_avg"]["total"] for r in rs]),
             "deadlocks": med([r["deadlocks"] for r in rs]),
+            "java_rss_mb_max": med([r.get("java_rss_mb_max") for r in rs]),
+            "startup_s": med([r.get("startup_s") for r in rs]),
+            "invariant_broken": max((r.get("invariants") or {}).get("foods_conservation_broken", 0) for r in rs),
+            "units_lost": max((r.get("invariants") or {}).get("units_lost", 0) for r in rs),
+            "empty_orders": max((r.get("invariants") or {}).get("empty_orders", 0) for r in rs),
+            "orders_ok_per_s": med([(r.get("invariants") or {}).get("orders_created", 0) / (180 * r.get("time_scale", 1)) for r in rs]),
             "verified_cache_hit_rate": med(hit_rates),
             "endpoints": {e: {"p95": med([r["endpoints"].get(e, {}).get("p95") for r in rs]),
                               "error_rate": med([r["endpoints"].get(e, {}).get("error_rate") for r in rs])}
@@ -64,8 +73,8 @@ def main():
     lines = ["# Kết quả benchmark (trung vị các lần lặp)", ""]
     for sc in scenarios:
         lines += [f"## {sc}", "", SCENARIO_NOTES.get(sc, ""), "",
-                  "| Biến thể | Lượt | P50 (ms) | P95 (ms) | P99 (ms) | RPS thành công | Lỗi (%) | P95 từng lượt | CPU java/mysqld (%) | Deadlock | Cache hit |",
-                  "|---|---:|---:|---:|---:|---:|---:|---|---|---:|---:|"]
+                  "| Biến thể | Lượt | P50 (ms) | P95 (ms) | P99 (ms) | RPS thành công | Lỗi (%) | P95 từng lượt | CPU java/mysqld (%) | Deadlock | Cache hit | RAM java max (MB) | Đơn tạo/s | Bất biến hỏng (món / đơn vị) |",
+                  "|---|---:|---:|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---|"]
         for var in variants:
             s = summary.get(f"{sc}/{var}")
             if not s:
@@ -75,7 +84,8 @@ def main():
                 f"| {var} | {s['runs']} | {fmt(s['p50'])} | **{fmt(s['p95'])}** | {fmt(s['p99'])} | {fmt(s['rps_ok'], 1)} | "
                 f"{fmt((s['error_rate'] or 0) * 100, 2)} | {', '.join(map(str, s['p95_runs']))} | "
                 f"{fmt(s['cpu_java'])} / {fmt(s['cpu_mysqld'])} | {fmt(s['deadlocks'])} | "
-                f"{'—' if hit is None else fmt(hit * 100, 1) + '%'} |")
+                f"{'—' if hit is None else fmt(hit * 100, 1) + '%'} | {fmt(s['java_rss_mb_max'])} | "
+                f"{fmt(s['orders_ok_per_s'], 1)} | {s['invariant_broken']} / {s['units_lost']} |")
         eps = sorted({e for var in variants for e in summary.get(f"{sc}/{var}", {}).get("endpoints", {})})
         if eps:
             lines += ["", "P95 theo endpoint (ms):", "",
