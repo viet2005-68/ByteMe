@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SecurityHardeningIntegrationTest {
     // Hai lớp @Nested dùng hai context (profile khác nhau) trên cùng một container.
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("hardening").withInitScript("db/schema.sql");
+            .withDatabaseName("hardening").withCommand("--log-bin-trust-function-creators=1").withInitScript("db/schema.sql");
     static { MYSQL.start(); }
 
     @DynamicPropertySource static void config(DynamicPropertyRegistry r) {

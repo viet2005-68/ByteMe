@@ -680,20 +680,19 @@ paths:
       operationId: createOrder
       summary: Tạo đơn từ giỏ hàng hiện tại
       description: >-
-        Chỉ CUSTOMER. Kiểm tra quy tắc orderType trước khi đọc giỏ; sai trả 400
-        VALIDATION_ERROR. Sau đó chưa có giỏ hoặc giỏ rỗng trả 400 EMPTY_CART.
-        Trong một transaction: đọc giỏ theo thứ tự dòng, kiểm tra ACTIVE và tồn
-        kho từng món, trừ kho, lưu đơn PENDING với snapshot tên/giá hiện tại từ
-        server, rồi dọn giỏ (giữ ID giỏ). Bất kỳ lỗi nào đều rollback toàn bộ.
-        Món không tồn tại trả 404 FOOD_NOT_FOUND, INACTIVE trả 409 FOOD_UNAVAILABLE,
-        thiếu kho trả 409 INSUFFICIENT_STOCK. Không có phí giao hàng/thuế trong tổng.
-        paymentMethod chỉ ghi nhận phương thức, không thực hiện thanh toán.
-        Chưa có idempotency key: gửi lại sau khi giỏ đã dọn trả EMPTY_CART.
-        Phase 1 không khóa hàng; checkout đồng thời có thể bán vượt kho hoặc tạo
-        đơn trùng từ cùng giỏ. Deadlock/hết thời gian chờ khóa trả 409 CONCURRENT_UPDATE;
-        server không tự retry.
+        Chỉ CUSTOMER. Mặc định checkout đồng bộ trả 201 sau khi lưu đơn PENDING,
+        trừ kho và dọn giỏ trong cùng transaction. Nếu bật thử nghiệm
+        ORDER_RABBIT_CHECKOUT_ENABLED, gửi Idempotency-Key dạng UUID và nhận 202.
+        Dùng URI trong Location để xem kết quả. paymentMethod chỉ lưu phương thức.
       security:
         - bearerAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          description: Bắt buộc khi bật checkout bất đồng bộ.
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -715,6 +714,16 @@ paths:
                   shippingAddress: 12 Nguyễn Văn Cừ
                   paymentMethod: COD
       responses:
+        '202':
+          description: Yêu cầu đã được lưu và chờ worker xử lý.
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutRequestStatus'
         '201':
           $ref: '#/components/responses/OrderCreated'
         '400':
@@ -747,6 +756,13 @@ paths:
       security:
         - bearerAuth: []
       parameters:
+        - name: view
+          in: query
+          description: summary chỉ dành cho EMPLOYEE.
+          schema:
+            type: string
+            enum: [full, summary]
+            default: full
         - name: status
           in: query
           required: false
@@ -777,7 +793,13 @@ paths:
             default: 20
       responses:
         '200':
-          $ref: '#/components/responses/OrderPage'
+          description: Trang đơn đầy đủ hoặc tóm tắt theo view.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/OrderPage'
+                  - $ref: '#/components/schemas/OrderSummaryPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -786,6 +808,29 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/orders/checkout-requests/{requestId}:
+    get:
+      tags: [Order]
+      operationId: checkoutRequestStatus
+      summary: Xem kết quả của yêu cầu checkout bất đồng bộ
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: requestId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Trạng thái yêu cầu của khách hiện tại.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutRequestStatus'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/orders/{orderId}:
     parameters:
       - $ref: '#/components/parameters/OrderIdPath'
@@ -1491,6 +1536,23 @@ components:
           nullable: true
           enum: [SOLD_OUT, FOOD_UNAVAILABLE, null]
           description: Lý do từ chối khi status là REJECTED.
+    CheckoutRequestStatus:
+      type: object
+      required: [requestId, status]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [QUEUED, CREATED, FAILED]
+        orderId:
+          type: integer
+          format: int64
+          nullable: true
+        errorCode:
+          type: string
+          nullable: true
     CreateOrderRequest:
       description: >-
         DINE_IN bắt buộc tableNumber không rỗng sau trim, chỉ CASH/BANK_TRANSFER;
@@ -1703,6 +1765,45 @@ components:
           type: integer
           format: int64
           minimum: 0
+    OrderSummaryPage:
+      type: object
+      required: [content, page, size, totalElements]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderSummary'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalElements:
+          type: integer
+          format: int64
+          minimum: 0
+    OrderSummary:
+      type: object
+      required: [id, orderType, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        orderType:
+          $ref: '#/components/schemas/OrderType'
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        tableNumber:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     OrderType:
       type: string
       enum: [DINE_IN, DELIVERY]

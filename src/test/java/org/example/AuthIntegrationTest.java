@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @SpringBootTest(properties = "spring.cache.type=none") @AutoConfigureMockMvc(print=MockMvcPrint.NONE) @Testcontainers
 class AuthIntegrationTest {
     @Container static final MySQLContainer<?> MYSQL=new MySQLContainer<>("mysql:8.4")
-        .withDatabaseName("auth_integration").withInitScript("db/schema.sql");
+        .withDatabaseName("auth_integration").withCommand("--log-bin-trust-function-creators=1").withInitScript("db/schema.sql");
     @DynamicPropertySource static void config(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url",MYSQL::getJdbcUrl);r.add("spring.datasource.username",MYSQL::getUsername);
         r.add("spring.datasource.password",MYSQL::getPassword);

@@ -64,7 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers
 class OrderIntegrationTest {
     @Container static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("order_integration").withInitScript("db/schema.sql");
+            .withDatabaseName("order_integration").withCommand("--log-bin-trust-function-creators=1").withInitScript("db/schema.sql");
     @Container static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.4-alpine")
             .withExposedPorts(6379);
 
@@ -324,6 +324,19 @@ class OrderIntegrationTest {
         assertEquals(stock1, stock(1));
         assertEquals(1, stock(14));
         assertEquals(8, db.queryForObject("SELECT COUNT(*) FROM orders", Integer.class));
+    }
+
+    @Test void employeeSummaryPreservesFiltersAndTotalsOnEmptyPages() {
+        for (OrderStatus status : OrderStatus.values()) {
+            var full = service.list(EMPLOYEE, Role.EMPLOYEE, status, OrderType.DELIVERY, 0, 2);
+            var summary = service.listEmployeeSummaries(status, OrderType.DELIVERY, 0, 2);
+            assertEquals(full.content().stream().map(order -> order.id()).toList(),
+                    summary.content().stream().map(order -> order.id()).toList());
+            assertEquals(full.totalElements(), summary.totalElements());
+            var empty = service.listEmployeeSummaries(status, OrderType.DELIVERY, 100, 2);
+            assertTrue(empty.content().isEmpty());
+            assertEquals(full.totalElements(), empty.totalElements());
+        }
     }
 
     @Test void customerScopeEmployeeFiltersAndBothServingFlowsUseRealMysql() {

@@ -101,6 +101,17 @@ public class CartService {
         return items;
     }
 
+    public record CheckoutLine(long lineId, long foodId, int quantity) {}
+
+    @Transactional
+    public List<CheckoutLine> snapshotForCheckout(long userId) {
+        return cartRepository.findByUserIdForUpdate(userId)
+                .map(cart -> cart.getItems().stream()
+                        .map(item -> new CheckoutLine(item.getId(), item.getFoodId(), item.getQuantity()))
+                        .toList())
+                .orElseGet(List::of);
+    }
+
     @Transactional
     public void clearCart(long userId) {
         // Một câu DELETE; hàng giỏ đã được khóa bởi getItemsForCheckout trong cùng transaction.

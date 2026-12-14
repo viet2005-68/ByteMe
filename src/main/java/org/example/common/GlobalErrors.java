@@ -1,6 +1,7 @@
 package org.example.common;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.hibernate.exception.JDBCConnectionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -85,7 +86,7 @@ public class GlobalErrors {
     // Hết kết nối DB (Hikari connection-timeout), mất kết nối, hoặc transaction/query quá hạn:
     // hệ thống đang quá tải nên trả 503 kèm Retry-After để client lùi lại, không phải 500.
     @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class,
-            TransactionTimedOutException.class, QueryTimeoutException.class})
+            TransactionTimedOutException.class, QueryTimeoutException.class, JDBCConnectionException.class})
     ResponseEntity<ApiError> unavailable(Exception e, HttpServletRequest r) {
         log.warn("Quá tải/timeout tài nguyên tại {}: {}", r.getRequestURI(), e.toString());
         return ResponseEntity.status(503).header("Retry-After", "1").cacheControl(CacheControl.noStore())

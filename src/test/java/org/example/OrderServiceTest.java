@@ -16,6 +16,8 @@ import org.example.dto.FoodDto;
 import org.example.service.FoodService;
 import org.example.dto.*;
 import org.example.entity.*;
+import org.example.repository.EmployeeOrderSummaryRepository;
+import org.example.repository.CheckoutItemsRepository;
 import org.example.repository.OrderReadRepository;
 import org.example.repository.OrderRepository;
 import org.example.service.OrderService;
@@ -38,8 +40,9 @@ class OrderServiceTest {
         orders = mock(OrderRepository.class);
         carts = mock(CartService.class);
         foods = mock(FoodService.class);
-        service = new OrderService(orders, mock(OrderReadRepository.class), carts, foods,
-                mock(OrderEventPublisher.class), Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new OrderService(orders, mock(OrderReadRepository.class),
+                mock(EmployeeOrderSummaryRepository.class), carts, foods,
+                mock(OrderEventPublisher.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(CheckoutItemsRepository.class));
         when(orders.cancelIf(anyLong(), any(), any(), any(), anySet())).thenReturn(1);
         when(orders.findById(anyLong())).thenAnswer(call -> orders.findByIdForUpdate(call.getArgument(0)));
     }

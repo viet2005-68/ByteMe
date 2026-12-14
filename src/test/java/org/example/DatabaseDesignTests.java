@@ -29,7 +29,7 @@ class DatabaseDesignTests {
     @Container
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
             .withDatabaseName("byteme_database_design")
-            .withInitScript("db/schema.sql");
+            .withCommand("--log-bin-trust-function-creators=1").withInitScript("db/schema.sql");
 
     private static final Map<String, Long> COUNTS = Map.of(
             "users", 8L, "categories", 6L, "foods", 18L, "carts", 5L,

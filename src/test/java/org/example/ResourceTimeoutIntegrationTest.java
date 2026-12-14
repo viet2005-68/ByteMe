@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers
 class ResourceTimeoutIntegrationTest {
     @Container static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("timeouts").withInitScript("db/schema.sql");
+            .withDatabaseName("timeouts").withCommand("--log-bin-trust-function-creators=1").withInitScript("db/schema.sql");
 
     @DynamicPropertySource static void config(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", MYSQL::getJdbcUrl);

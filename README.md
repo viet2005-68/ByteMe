@@ -320,3 +320,65 @@ docker compose stop backend
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE"' < src/main/resources/db/migration/V7__sales_report.sql
 docker compose up --build -d backend
 ```
+
+### Danh sách đơn tóm tắt cho nhân viên
+
+Dùng `GET /api/orders?view=summary&page=0&size=20` cho màn hình hàng đợi.
+Trang tóm tắt trả mã đơn, loại đơn, trạng thái, số bàn, thời điểm tạo và
+cập nhật. Dùng `GET /api/orders/{orderId}` khi mở đơn để xem đầy đủ.
+API danh sách mặc định trả `view=full`.
+
+Với MySQL hiện hữu, dừng các tiến trình ghi đơn rồi áp dụng
+[migration V8](src/main/resources/db/migration/V8__employee_order_counts.sql)
+bằng tài khoản quản trị MySQL trước khi chạy backend mới. Database mới có
+sẵn bảng và trigger qua `db/schema.sql`.
+
+### Thử nghiệm checkout bất đồng bộ qua RabbitMQ
+
+Với database hiện hữu, áp dụng [migration V9](src/main/resources/db/migration/V9__rabbit_checkout.sql).
+Bật `ORDER_RABBIT_CHECKOUT_ENABLED=true` và đặt số worker bằng
+`ORDER_RABBIT_CHECKOUT_WORKERS` (mặc định 4). Client gửi UUID trong
+`Idempotency-Key` khi gọi `POST /api/orders`, nhận `202 Accepted` rồi đọc trạng
+thái qua URI trong `Location`. Gửi lại cùng UUID và nội dung sẽ lấy lại cùng
+yêu cầu. Nếu giỏ đã đổi lúc worker xử lý, yêu cầu trả trạng thái `FAILED` với
+mã `CART_CHANGED`.
+
+#### Vì sao dùng cả outbox và RabbitMQ?
+
+```mermaid
+flowchart LR
+    C[Khách] -->|POST| A[API]
+    A -->|Lưu yêu cầu và giỏ| D[(MySQL)]
+    A -->|202 sau commit| C
+    D -->|Yêu cầu chưa gửi| R[Relay]
+    R -->|Mã khách và mã yêu cầu| Q[RabbitMQ]
+    Q --> W[Consumer]
+    W -->|Tạo đơn, trừ kho, dọn giỏ| D
+```
+
+Bảng `checkout_requests` kiêm outbox và lưu trạng thái khách tra cứu. Nếu ứng dụng dừng
+sau khi MySQL commit nhưng trước khi gửi tin, relay sẽ tìm lại dòng `QUEUED` có
+`published = FALSE` khi chạy lại. Nếu RabbitMQ đã nhận tin nhưng relay chưa kịp đánh dấu,
+tin có thể được gửi lại. Consumer khóa dòng theo `(customer_id, request_id)`, chỉ xử lý
+`QUEUED` và ghi `CREATED` cùng mã đơn trong giao dịch tạo đơn. Relay bỏ qua dòng đang bị
+khóa. Khi xử lý xong, consumer tự đánh dấu đã nhận tin ngay trong giao dịch của mình.
+
+RabbitMQ giữ các tin chờ xử lý trong `byteme.checkout` và phân phối cho consumer.
+Hai giới hạn độc lập điều khiển tốc độ gửi và cách tạo đơn.
+
+- `ORDER_RABBIT_CHECKOUT_PUBLISH_WINDOW` giới hạn số tin relay gửi trước khi chờ
+  xác nhận (1–128, mặc định 32). Relay chỉ đánh dấu tin đã được broker xác nhận
+  và không bị trả lại. Relay không giữ kết nối MySQL khi chờ broker.
+- `ORDER_RABBIT_CHECKOUT_MAX_BATCH` giới hạn số đơn mỗi lô ở consumer (mặc định 32).
+  Đặt 1 để xử lý từng đơn. Khi đó, consumer dùng lại giỏ đã khóa, khóa các món theo
+  mã tăng dần, kiểm tra tồn kho, ghi các dòng của đơn bằng một lệnh INSERT và trừ kho
+  bằng một lệnh UPDATE. Nếu thiếu kho, giao dịch hoàn tác cả thao tác dọn giỏ.
+
+Trước khi tắt chế độ RabbitMQ, chờ các yêu cầu `QUEUED` xử lý xong.
+
+
+Giới hạn ghi MySQL khi tiếp nhận bằng `ORDER_RABBIT_CHECKOUT_ADMISSION_CONCURRENCY`
+(mặc định 16 mỗi instance). Request đợi tối đa `ORDER_RABBIT_CHECKOUT_ADMISSION_WAIT`
+(mặc định 5 giây) trước khi trả `503 CHECKOUT_BUSY`. Request đang đợi chưa mở
+transaction. Relay chuyển công việc đã lưu qua RabbitMQ. Số worker giới hạn
+transaction tạo đơn chạy đồng thời.

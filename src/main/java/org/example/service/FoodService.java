@@ -178,10 +178,7 @@ public class FoodService {
         // khóa được giữ đến khi commit, nên chèn order_items sau này không gây deadlock.
         Food food = foodRepository.findByIdForUpdate(id)
                 .orElseThrow(FoodService::foodNotFound);
-        requireActive(food);
-        if (food.getStockQuantity() < quantity) {
-            throw BusinessException.conflict("INSUFFICIENT_STOCK", "Món \"" + food.getName() + "\" không đủ tồn kho.");
-        }
+        requireAvailable(food.getName(), food.getStatus(), food.getStockQuantity(), quantity);
         return deductStock(food, quantity);
     }
 
@@ -216,12 +213,23 @@ public class FoodService {
     }
 
     private static void requireActive(Food food) {
-        if (!ACTIVE.equals(food.getStatus())) {
-            throw BusinessException.conflict("FOOD_UNAVAILABLE", "Món \"" + food.getName() + "\" đã ngừng bán.");
+        requireActive(food.getName(), food.getStatus());
+    }
+
+    private static void requireActive(String name, String status) {
+        if (!ACTIVE.equals(status)) {
+            throw BusinessException.conflict("FOOD_UNAVAILABLE", "Món \"" + name + "\" đã ngừng bán.");
         }
     }
 
-    private static BusinessException foodNotFound() {
+    static void requireAvailable(String name, String status, int stock, int quantity) {
+        requireActive(name, status);
+        if (stock < quantity) {
+            throw BusinessException.conflict("INSUFFICIENT_STOCK", "Món \"" + name + "\" không đủ tồn kho.");
+        }
+    }
+
+    static BusinessException foodNotFound() {
         return BusinessException.notFound("FOOD_NOT_FOUND", "Không tìm thấy món ăn.");
     }
 

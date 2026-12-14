@@ -74,7 +74,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class FlashSaleIntegrationTest {
 
     @Container static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("flash_sale_test").withInitScript("db/schema.sql");
+            .withDatabaseName("flash_sale_test").withCommand("--log-bin-trust-function-creators=1").withInitScript("db/schema.sql");
     @Container static final GenericContainer<?> RABBIT = new GenericContainer<>("rabbitmq:4.1-alpine")
             .withEnv("RABBITMQ_DEFAULT_USER", "byteme")
             .withEnv("RABBITMQ_DEFAULT_PASS", "flash-sale-test")

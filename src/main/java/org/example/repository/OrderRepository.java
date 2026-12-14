@@ -18,6 +18,18 @@ import java.util.List;
 import java.util.Set;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
+    String EMPLOYEE_ORDER_TOTALS = """
+            select coalesce(sum(part.total), 0) as total_elements
+            from (
+                select sum(total) as total from employee_order_counts
+                where status in (:statuses) and (:type is null or order_type = :type)
+                union all
+                select sum(delta) as total from employee_order_count_changes
+                where status in (:statuses) and (:type is null or order_type = :type)
+            ) part
+            """;
+
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(Long id);

@@ -142,6 +142,13 @@ springdoc:
     disable-swagger-default-url: true
 byteme:
   orders:
+    rabbit-checkout:
+      admission-concurrency: ${ORDER_RABBIT_CHECKOUT_ADMISSION_CONCURRENCY:16}
+      admission-wait: ${ORDER_RABBIT_CHECKOUT_ADMISSION_WAIT:5s}
+      enabled: ${ORDER_RABBIT_CHECKOUT_ENABLED:false}
+      workers: ${ORDER_RABBIT_CHECKOUT_WORKERS:4}
+      publish-window: ${ORDER_RABBIT_CHECKOUT_PUBLISH_WINDOW:32}
+      max-batch: ${ORDER_RABBIT_CHECKOUT_MAX_BATCH:32}
     # Pha 2 (ADR-07): đặt đơn theo lô. Nhiều đơn đang chờ được đặt trong một transaction, mỗi món
     # bị khóa/trừ kho một lần cho cả lô, một lần COMMIT. Lỗi bất kỳ -> đặt lại từng đơn như cũ.
     batching:

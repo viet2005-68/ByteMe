@@ -17,6 +17,7 @@ import org.example.common.BusinessException;
 import org.example.config.SecurityConfiguration;
 import org.example.controller.OrderController;
 import org.example.dto.OrderDto;
+import org.example.dto.OrderSummaryPage;
 import org.example.dto.OrderPage;
 import org.example.entity.*;
 import org.example.service.CheckoutCoordinator;
@@ -56,6 +57,18 @@ class OrderWebTest {
 
     private static OrderDto order(OrderType type, OrderStatus status) {
         return OrderDto.fromEntity(OrderServiceTest.order(type, status));
+    }
+
+    @Test void summaryIsRestrictedToEmployeesAndKeepsThePageEnvelope() throws Exception {
+        when(service.listEmployeeSummaries(null, null, 4, 20))
+                .thenReturn(new OrderSummaryPage(List.of(), 4, 20, 3));
+        http.perform(get("/api/orders?view=summary&page=4").header("Authorization", "Bearer employee"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(3));
+        http.perform(get("/api/orders?view=summary").header("Authorization", "Bearer customer"))
+                .andExpect(status().isForbidden());
+        http.perform(get("/api/orders?view=unknown").header("Authorization", "Bearer employee"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test void unauthenticatedAndWrongRolesNeverReachService() throws Exception {

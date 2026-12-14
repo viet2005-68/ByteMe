@@ -7,6 +7,9 @@ import org.example.dto.CreateOrderRequest;
 import org.example.dto.OrderDto;
 import org.example.dto.OrderItemDto;
 import org.example.dto.OrderPage;
+import org.example.dto.OrderSummaryPage;
+import org.example.repository.CheckoutItemsRepository;
+import org.example.repository.EmployeeOrderSummaryRepository;
 import org.example.dto.OrderReadHeader;
 import org.example.dto.OrderReadItem;
 import org.example.entity.*;
@@ -15,6 +18,7 @@ import org.example.repository.OrderRepository;
 import org.example.shared.api.Role;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -24,6 +28,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,10 +48,12 @@ public class OrderService {
 
     private final OrderRepository orders;
     private final OrderReadRepository orderReads;
+    private final EmployeeOrderSummaryRepository employeeSummaries;
     private final CartService cartService;
     private final FoodService foodService;
     private final OrderEventPublisher orderEvents;
     private final Clock clock;
+    private final CheckoutItemsRepository checkoutItems;
 
     @Value("${byteme.orders.cqrs-enabled:false}")
     private boolean cqrsEnabled;
@@ -98,6 +105,27 @@ public class OrderService {
             result.add(OrderDto.fromEntity(order));
         }
         return result;
+    }
+
+    // Only for a single RabbitMQ delivery, after checking the cart under its write lock.
+    // The caller owns the transaction and needs only the ID for the status endpoint.
+    @Transactional(propagation = Propagation.MANDATORY)
+    long createFromLockedCart(long customerId, CreateOrderRequest request, List<CartService.CheckoutLine> cart) {
+        if (cart.isEmpty()) throw BusinessException.invalid("EMPTY_CART", "Giỏ hàng đang rỗng.");
+        Map<Long, Integer> quantities = new LinkedHashMap<>();
+        for (var line : cart) quantities.merge(line.foodId(), line.quantity(), Math::addExact);
+        Order saved = orders.save(newOrder(customerId, applyOrderTypeRules(request)));
+        cartService.clearCart(customerId);
+
+        var ids = quantities.keySet().stream().sorted().toList();
+        var locked = checkoutItems.lockStock(ids);
+        for (long id : ids) {
+            var stock = locked.get(id);
+            if (stock == null) throw FoodService.foodNotFound();
+            FoodService.requireAvailable(stock.name(), stock.status(), stock.available(), quantities.get(id));
+        }
+        checkoutItems.insertAndDeduct(saved.getId(), quantities, locked);
+        return saved.getId();
     }
 
     // Checkout runs atomically.
@@ -157,11 +185,15 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
+    public OrderSummaryPage listEmployeeSummaries(OrderStatus status, OrderType type, int page, int size) {
+        validatePage(page, size);
+        var statuses = status == null ? EMPLOYEE_QUEUE : List.of(status);
+        return employeeSummaries.findPage(statuses.stream().map(OrderStatus::name).toList(), type, page, size);
+    }
+
+    @Transactional(readOnly = true)
     public OrderPage list(long userId, Role role, OrderStatus status, OrderType type, int page, int size) {
-        // Check page bounds and prevent offset overflow.
-        if (page < 0 || size < 1 || size > 100 || page > Integer.MAX_VALUE / size) {
-            throw BusinessException.invalid("VALIDATION_ERROR", "page >= 0; size từ 1 đến 100.");
-        }
+        validatePage(page, size);
         List<OrderStatus> statuses;
         if (status != null) statuses = List.of(status);
         else if (role == Role.EMPLOYEE) statuses = EMPLOYEE_QUEUE;
@@ -176,6 +208,12 @@ public class OrderService {
                 ? orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name())
                 : orders.countMatching(ownerId, statuses, type);
         return new OrderPage(content, page, size, total);
+    }
+
+    private static void validatePage(int page, int size) {
+        if (page < 0 || size < 1 || size > 100 || page > Integer.MAX_VALUE / size) {
+            throw BusinessException.invalid("VALIDATION_ERROR", "page >= 0; size từ 1 đến 100.");
+        }
     }
 
     private List<OrderDto> readProjections(Long ownerId, List<OrderStatus> statuses, OrderType type, int page, int size) {

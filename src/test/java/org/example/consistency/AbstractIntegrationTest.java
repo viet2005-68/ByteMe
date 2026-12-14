@@ -22,7 +22,7 @@ abstract class AbstractIntegrationTest {
     // dừng container sau lớp đầu tiên, lớp sau khởi động lại ở cổng khác nhưng Spring dùng lại
     // context đã cache với URL cũ, khiến pool không tạo được kết nối.
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("byteme_consistency").withInitScript("db/schema.sql");
+            .withDatabaseName("byteme_consistency").withCommand("--log-bin-trust-function-creators=1").withInitScript("db/schema.sql");
     static { MYSQL.start(); }
 
     @DynamicPropertySource static void database(DynamicPropertyRegistry properties) {
