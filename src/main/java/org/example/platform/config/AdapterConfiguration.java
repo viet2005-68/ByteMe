@@ -6,12 +6,15 @@ import java.security.spec.*;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
+import java.util.Set;
 import com.nimbusds.jose.jwk.RSAKey;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.*;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.oauth2.jwt.*;
@@ -86,15 +89,31 @@ public class AdapterConfiguration {
             } catch(RuntimeException e) { return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token","JWT không hợp lệ",null)); }
         });return decoder;
     }
-    @Bean LoginRateLimiter loginRateLimiter(Clock clock,@Value("${auth.login.email-limit}") int email,
-         @Value("${auth.login.ip-limit}") int ip,@Value("${auth.login.window-seconds}") long window,
-         @Value("${auth.login.store}") String store,ObjectProvider<StringRedisTemplate> redis) {
-        // redis: nhiều instance sau load balancer dùng chung bộ đếm; memory: một instance (mặc định).
-        LoginRateLimiter.Store backend=switch(store) {
+    // redis: nhiều instance sau load balancer dùng chung bộ đếm; memory: một instance (mặc định).
+    // Rate limiter đăng nhập/đăng ký và rate limiter API dùng chung bộ đếm này, key có tiền tố riêng.
+    @Bean LoginRateLimiter.Store rateLimitStore(@Value("${auth.login.store}") String store,ObjectProvider<StringRedisTemplate> redis) {
+        return switch(store) {
             case "memory" -> new InMemoryLoginStore();
             case "redis" -> new RedisLoginStore(redis.getObject(),"byteme:login:");
             default -> throw new IllegalArgumentException("auth.login.store phải là memory hoặc redis");
         };
-        return new LoginRateLimiter(clock,backend,email,ip,window);
+    }
+    @Bean LoginRateLimiter loginRateLimiter(Clock clock,LoginRateLimiter.Store store,@Value("${auth.login.email-limit}") int email,
+         @Value("${auth.login.email-global-limit}") int emailGlobal,
+         @Value("${auth.login.ip-limit}") int ip,@Value("${auth.login.window-seconds}") long window,
+         @Value("${auth.register.ip-limit}") int register,@Value("${auth.register.window-seconds}") long registerWindow) {
+        return new LoginRateLimiter(clock,store,email,emailGlobal,ip,window,register,registerWindow);
+    }
+    @Bean @ConditionalOnProperty(prefix="byteme.rate-limit",name="enabled",havingValue="true",matchIfMissing=true)
+    ApiRateLimiter apiRateLimiter(Clock clock,LoginRateLimiter.Store store,
+         @Value("${byteme.rate-limit.window-seconds:60}") long window,
+         @Value("${byteme.rate-limit.checkout:10}") int checkout,@Value("${byteme.rate-limit.cart-write:60}") int cartWrite,
+         @Value("${byteme.rate-limit.order-read:120}") int orderRead,@Value("${byteme.rate-limit.search:60}") int search) {
+        // Quota tính trên mỗi cửa sổ window-seconds.
+        return new ApiRateLimiter(clock,store,window,List.of(
+            new ApiRateLimiter.Rule("checkout",ApiRateLimiter.Subject.USER,checkout,Set.of("POST"),"/api/orders",false),
+            new ApiRateLimiter.Rule("cart-write",ApiRateLimiter.Subject.USER,cartWrite,Set.of("POST","PUT","DELETE"),"/api/cart",true),
+            new ApiRateLimiter.Rule("order-read",ApiRateLimiter.Subject.USER,orderRead,Set.of("GET"),"/api/orders",true),
+            new ApiRateLimiter.Rule("search",ApiRateLimiter.Subject.IP,search,Set.of("GET"),"/api/foods/search",false)));
     }
 }

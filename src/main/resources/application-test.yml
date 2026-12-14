@@ -12,7 +12,13 @@ spring:
     properties:
       hibernate.connection.provider_disables_autocommit: false
 
+# Test tích hợp gửi nhiều request từ cùng IP/tài khoản; rate limit có test riêng.
+auth:
+  register:
+    ip-limit: 1000000
 byteme:
+  rate-limit:
+    enabled: false
   flash-sale:
     messaging-enabled: false
   notifications:

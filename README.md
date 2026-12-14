@@ -267,6 +267,14 @@ Mục tiêu: bão login không kéo chậm luồng đọc; quá tải thì trả
 
 Số đo local (Kaggle còn chờ): khi 100 luồng login chạy song song, browse P95 giảm từ 9,9 s xuống 430 ms. Xem `docs/phase2/ADR-04-auth-do-san-sang-bao-mat.md` và `kaggle/results/phase2-auth-resilience/`.
 
+### 8.2.1 Rate limiting hai lớp
+
+Chi tiết: `docs/phase2/ADR-08-rate-limiting.md`.
+
+- **Gateway (Nginx, `deploy/nginx.conf`):** chặn theo IP trước khi request vào JVM. Đăng nhập/đăng ký 1 r/s, tìm kiếm 10 r/s, các API khác 50 r/s; `/api/orders` và `/api/cart` thêm giới hạn theo token. `/actuator/*` (trừ health) bị chặn.
+- **Backend:** đăng nhập chỉ tính lượt sai mật khẩu (10 lần mỗi cặp email + IP, 50 lần mỗi email); đăng ký 5 lần/giờ mỗi IP; đặt đơn 10, sửa giỏ 60, đọc đơn 120 lần/phút mỗi tài khoản; tìm kiếm 60 lần/phút mỗi IP. Vượt quota trả `429` + `Retry-After`.
+- Khi đo tải từ một IP, đặt `API_RATE_LIMIT_ENABLED=false` (bộ chạy benchmark đã đặt sẵn).
+
 ### 8.3 Chạy thử nghiệm
 
 - **Unit & Architecture Test (không yêu cầu Docker):**

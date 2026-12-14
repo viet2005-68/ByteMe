@@ -23,6 +23,13 @@ public final class RedisLoginStore implements LoginRateLimiter.Store {
             end
             return 0
             """, Long.class);
+    private static final RedisScript<Long> PEEK = RedisScript.of("""
+            local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+            if count < tonumber(ARGV[1]) then return 0 end
+            local ttl = redis.call('TTL', KEYS[1])
+            if ttl < 1 then return 1 end
+            return ttl
+            """, Long.class);
 
     private final StringRedisTemplate redis;
     private final String prefix;
@@ -35,5 +42,14 @@ public final class RedisLoginStore implements LoginRateLimiter.Store {
     @Override public long take(String key, int limit, long window, long now) {
         Long retry = redis.execute(TAKE, List.of(prefix + key), Integer.toString(limit), Long.toString(window));
         return retry == null ? 0 : retry;
+    }
+
+    @Override public long peek(String key, int limit, long window, long now) {
+        Long retry = redis.execute(PEEK, List.of(prefix + key), Integer.toString(limit));
+        return retry == null ? 0 : retry;
+    }
+
+    @Override public void reset(String key) {
+        redis.delete(prefix + key);
     }
 }

@@ -94,7 +94,10 @@ auth:
   public-key-file: ${AUTH_JWT_PUBLIC_KEY_FILE:.local/public.pem}
   ttl-seconds: ${AUTH_ACCESS_TOKEN_TTL_SECONDS:5400}
   login:
+    # Chỉ lượt sai mật khẩu bị tính: email-limit theo cặp email + IP (đăng nhập đúng thì xóa),
+    # email-global-limit theo riêng email trên mọi IP. ip-limit tính mọi lượt login theo IP.
     email-limit: ${AUTH_LOGIN_EMAIL_LIMIT:10}
+    email-global-limit: ${AUTH_LOGIN_EMAIL_GLOBAL_LIMIT:50}
     ip-limit: ${AUTH_LOGIN_IP_LIMIT:100}
     window-seconds: ${AUTH_LOGIN_WINDOW_SECONDS:900}
     # Bulkhead BCrypt: số phép băm chạy song song (<= 0: nửa số vCPU, tối thiểu 1),
@@ -108,6 +111,10 @@ auth:
     # 0s = tắt. Đổi mật khẩu tự vô hiệu mục cũ vì khóa cache là hash đã lưu.
     verified-cache-ttl: ${AUTH_VERIFIED_CACHE_TTL:5m}
     verified-cache-max-entries: ${AUTH_VERIFIED_CACHE_MAX_ENTRIES:10000}
+  register:
+    # Đăng ký dùng chung bulkhead BCrypt với đăng nhập: giới hạn theo IP để spam đăng ký không làm login 503.
+    ip-limit: ${AUTH_REGISTER_IP_LIMIT:5}
+    window-seconds: ${AUTH_REGISTER_WINDOW_SECONDS:3600}
 byteme:
   checkout:
     max-concurrency: ${CHECKOUT_MAX_CONCURRENCY:32}
@@ -120,6 +127,15 @@ byteme:
       max-batch: ${ORDER_BATCHING_MAX_BATCH:32}
       max-queue: ${ORDER_BATCHING_MAX_QUEUE:2000}
       max-queue-wait: ${ORDER_BATCHING_MAX_QUEUE_WAIT:5s}
+  # Rate limit API (ADR-08), đếm theo tài khoản (search: theo IP), quota trên mỗi cửa sổ window-seconds.
+  # Tắt khi đo tải bằng một IP/ít tài khoản: API_RATE_LIMIT_ENABLED=false.
+  rate-limit:
+    enabled: ${API_RATE_LIMIT_ENABLED:true}
+    window-seconds: ${API_RATE_LIMIT_WINDOW_SECONDS:60}
+    checkout: ${API_RATE_LIMIT_CHECKOUT:10}
+    cart-write: ${API_RATE_LIMIT_CART_WRITE:60}
+    order-read: ${API_RATE_LIMIT_ORDER_READ:120}
+    search: ${API_RATE_LIMIT_SEARCH:60}
 management:
   health:
     redis:

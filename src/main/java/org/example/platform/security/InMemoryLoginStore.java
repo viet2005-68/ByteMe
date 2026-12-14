@@ -33,6 +33,14 @@ public final class InMemoryLoginStore implements LoginRateLimiter.Store {
         return b.count() > limit ? Math.max(1, b.start() + window - now) : 0;
     }
 
+    @Override public long peek(String key, int limit, long window, long now) {
+        Bucket b = buckets.get(key);
+        if (b == null || now >= b.start() + window || b.count() < limit) return 0;
+        return Math.max(1, b.start() + window - now);
+    }
+
+    @Override public void reset(String key) { buckets.remove(key); }
+
     private void cleanupIfDue(long now, long window) {
         long due = nextCleanup.get();
         if (now < due || !nextCleanup.compareAndSet(due, now + window)) return;

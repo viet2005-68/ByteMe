@@ -164,6 +164,43 @@ class AuthWebAndServiceTest {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").value(5400))
                 .andExpect(jsonPath("$.user.id").value("1"));
+        verify(limiter).attempt("a@example.com", "127.0.0.1");
+        verify(limiter).succeeded("a@example.com", "127.0.0.1");
+        verify(limiter, never()).failed(anyString());
+    }
+
+    @Test
+    void onlyWrongPasswordsCountAsLoginFailures() throws Exception {
+        when(loginService.login(any()))
+                .thenThrow(new AuthFailure("INVALID_CREDENTIALS", "Email hoặc mật khẩu không chính xác."))
+                .thenThrow(new AuthFailure("ACCOUNT_NOT_ACTIVE", "Tài khoản không hoạt động."));
+        String body = """
+                {"email": "a@example.com", "password": "Password123!"}
+                """;
+
+        http.perform(post("/api/auth/token").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        verify(limiter).failed("a@example.com");
+
+        http.perform(post("/api/auth/token").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        verify(limiter, times(1)).failed(anyString());
+        verify(limiter, never()).succeeded(anyString(), anyString());
+    }
+
+    @Test
+    void lockedOutLoginReturns429WithoutCheckingThePassword() throws Exception {
+        doThrow(new LoginRateLimiter.LimitExceeded(120)).when(limiter).attempt(anyString(), anyString());
+
+        http.perform(post("/api/auth/token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email": "a@example.com", "password": "Password123!"}
+                        """))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "120"))
+                .andExpect(jsonPath("$.code").value("LOGIN_RATE_LIMITED"));
+        verifyNoInteractions(loginService);
     }
 
     @Test

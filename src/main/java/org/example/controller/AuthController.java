@@ -1,5 +1,6 @@
 package org.example.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.example.dto.*;
@@ -25,11 +26,20 @@ public class AuthController {
     }
 
     @PostMapping(path = "/api/auth/token", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<TokenResponse> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<TokenResponse> login(@RequestBody LoginRequest request, HttpServletRequest http) {
         String email = AuthValidation.email(request.email());
         AuthValidation.password(request.password(), "password", 1);
-        limiter.email(email);
-        var result = login.login(new LoginCommand(email, request.password()));
+        String ip = http.getRemoteAddr();
+        limiter.attempt(email, ip);
+        LoginResult result;
+        try {
+            result = login.login(new LoginCommand(email, request.password()));
+        } catch (AuthFailure e) {
+            // Chỉ sai mật khẩu mới bị tính; tài khoản bị khóa đã nhập đúng mật khẩu.
+            if ("INVALID_CREDENTIALS".equals(e.code())) limiter.failed(email);
+            throw e;
+        }
+        limiter.succeeded(email, ip);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new TokenResponse(result.token().value(), "Bearer", result.token().expiresIn(), result.user()));
     }

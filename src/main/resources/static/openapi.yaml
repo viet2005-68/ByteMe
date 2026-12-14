@@ -59,6 +59,8 @@ paths:
         email chuyển về chữ thường. Password giữ nguyên và confirmPassword phải
         khớp chính xác, nếu không trả 400 PASSWORD_MISMATCH. Email hoặc phone đã
         dùng trả 409 ACCOUNT_CONFLICT; đầu vào sai trả 400 VALIDATION_ERROR.
+        Mặc định tối đa 5 request/IP mỗi 3600 giây (auth.register); vượt quota
+        trả 429 REGISTER_RATE_LIMITED và Retry-After.
       security: []
       requestBody:
         required: true
@@ -81,6 +83,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/auth/token:
@@ -92,11 +96,12 @@ paths:
         Email được trim và chuyển về chữ thường; password giữ nguyên. Sai email
         hoặc password trả 401 INVALID_CREDENTIALS; chỉ sau khi password đúng mới
         kiểm tra trạng thái tài khoản, INACTIVE/LOCKED trả 403 ACCOUNT_NOT_ACTIVE.
-        Quota in-memory mặc định 100 request/IP và 10 request/email đã chuẩn hóa
-        trong cửa sổ 900 giây, cấu hình được qua auth.login. Quota IP tính trước
-        khi đọc body; quota email tính sau khi email/password hợp lệ về định dạng;
-        cả đăng nhập thành công và sai credentials đều tiêu quota. Vượt quota trả
-        429 LOGIN_RATE_LIMITED và Retry-After. JWT RS256 có TTL mặc định 5400 giây
+        Quota mặc định trong cửa sổ 900 giây, cấu hình được qua auth.login:
+        100 request/IP (tính trước khi đọc body, mọi lượt); 10 lần sai mật khẩu
+        cho mỗi cặp email + IP; 50 lần sai mật khẩu cho mỗi email trên mọi IP.
+        Chỉ 401 INVALID_CREDENTIALS bị tính là lần sai; đăng nhập thành công xóa
+        bộ đếm của cặp email + IP. Vượt quota trả 429 LOGIN_RATE_LIMITED và
+        Retry-After. JWT RS256 có TTL mặc định 5400 giây
         (auth.ttl-seconds); chưa có refresh/logout/revocation.
       security: []
       requestBody:
@@ -206,6 +211,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/foods/{id}:
@@ -342,6 +349,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/cart/items/{cartItemId}:
@@ -381,6 +390,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -406,6 +417,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/flash-sales:
@@ -719,6 +732,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '503':
           description: Checkout quá tải hoặc tài nguyên không sẵn sàng; retry theo Retry-After.
           headers:
@@ -785,6 +800,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/orders/{orderId}:
@@ -813,6 +830,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -1103,7 +1122,11 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
     TooManyRequests:
-      description: Vượt giới hạn đăng nhập theo email hoặc IP.
+      description: >-
+        Vượt giới hạn tần suất. Đăng nhập trả LOGIN_RATE_LIMITED, đăng ký trả
+        REGISTER_RATE_LIMITED. API khác trả RATE_LIMITED, mặc định mỗi 60 giây
+        (byteme.rate-limit): đặt đơn 10 lần, sửa giỏ 60 lần, đọc đơn 120 lần theo
+        tài khoản; tìm kiếm 60 lần theo IP.
       headers:
         Retry-After:
           description: Số giây cần chờ trước khi thử lại.
