@@ -45,3 +45,7 @@ tự và chạy JAR với heap 512 MiB–2 GiB trên localhost. Đây là tham s
 script benchmark. Ứng dụng chạy thông thường dùng cấu hình runtime hiện có.
 `order-plans.sql` chạy `EXPLAIN ANALYZE` trên cùng dữ liệu, với bảng tạm
 đại diện cho index pha 1 và bảng đang có hai index mới.
+
+Để đo riêng bộ lọc hàng đợi nhân viên, đặt `BYTEME_SCENARIOS=employee-queue`
+và `BYTEME_ORDER_FILTER=queue`, `pending`, `delivery` hoặc `completed`.
+Mặc định `mixed` luân phiên cả bốn bộ lọc.

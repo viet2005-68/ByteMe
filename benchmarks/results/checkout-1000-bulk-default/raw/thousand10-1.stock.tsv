@@ -1,0 +1,19 @@
+id	stock_quantity	active_sold	initial_stock
+1	9938	62	10000
+2	9946	54	10000
+3	9940	60	10000
+4	9924	76	10000
+5	9937	63	10000
+7	9941	59	10000
+8	9923	77	10000
+9	9936	64	10000
+status	COUNT(*)
+PENDING	109
+customers_with_food_in_cart
+234
+customers_with_duplicate_orders
+0
+customers_with_order_and_cart
+0
+invalid_admin_prices
+0

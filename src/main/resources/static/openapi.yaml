@@ -59,6 +59,8 @@ paths:
         email chuyển về chữ thường. Password giữ nguyên và confirmPassword phải
         khớp chính xác, nếu không trả 400 PASSWORD_MISMATCH. Email hoặc phone đã
         dùng trả 409 ACCOUNT_CONFLICT; đầu vào sai trả 400 VALIDATION_ERROR.
+        Mặc định tối đa 5 request/IP mỗi 3600 giây (auth.register); vượt quota
+        trả 429 REGISTER_RATE_LIMITED và Retry-After.
       security: []
       requestBody:
         required: true
@@ -81,6 +83,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/auth/token:
@@ -92,11 +96,12 @@ paths:
         Email được trim và chuyển về chữ thường; password giữ nguyên. Sai email
         hoặc password trả 401 INVALID_CREDENTIALS; chỉ sau khi password đúng mới
         kiểm tra trạng thái tài khoản, INACTIVE/LOCKED trả 403 ACCOUNT_NOT_ACTIVE.
-        Quota in-memory mặc định 100 request/IP và 10 request/email đã chuẩn hóa
-        trong cửa sổ 900 giây, cấu hình được qua auth.login. Quota IP tính trước
-        khi đọc body; quota email tính sau khi email/password hợp lệ về định dạng;
-        cả đăng nhập thành công và sai credentials đều tiêu quota. Vượt quota trả
-        429 LOGIN_RATE_LIMITED và Retry-After. JWT RS256 có TTL mặc định 5400 giây
+        Quota mặc định trong cửa sổ 900 giây, cấu hình được qua auth.login:
+        100 request/IP (tính trước khi đọc body, mọi lượt); 10 lần sai mật khẩu
+        cho mỗi cặp email + IP; 50 lần sai mật khẩu cho mỗi email trên mọi IP.
+        Chỉ 401 INVALID_CREDENTIALS bị tính là lần sai; đăng nhập thành công xóa
+        bộ đếm của cặp email + IP. Vượt quota trả 429 LOGIN_RATE_LIMITED và
+        Retry-After. JWT RS256 có TTL mặc định 5400 giây
         (auth.ttl-seconds); chưa có refresh/logout/revocation.
       security: []
       requestBody:
@@ -212,6 +217,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/foods/{id}:
@@ -348,6 +355,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/cart/items/{cartItemId}:
@@ -387,6 +396,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -412,6 +423,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/flash-sales:
@@ -680,19 +693,39 @@ paths:
       operationId: createOrder
       summary: Tạo đơn từ giỏ hàng hiện tại
       description: >-
-        Chỉ CUSTOMER. Mặc định checkout đồng bộ trả 201 sau khi lưu đơn PENDING,
-        trừ kho và dọn giỏ trong cùng transaction. Nếu bật thử nghiệm
-        ORDER_RABBIT_CHECKOUT_ENABLED, gửi Idempotency-Key dạng UUID và nhận 202.
-        Dùng URI trong Location để xem kết quả. paymentMethod chỉ lưu phương thức.
+        Chỉ CUSTOMER. Khi bật ORDER_RABBIT_CHECKOUT_ENABLED, cần Idempotency-Key
+        dạng UUID. API trả 202 và Location để xem kết quả xử lý của worker.
+        Dùng lại UUID với thông tin khác trả 409 CHECKOUT_KEY_REUSED.
+        Lỗi khi xử lý đơn được ghi vào yêu cầu với trạng thái FAILED.
+
+        Ở chế độ đồng bộ (mặc định), thành công trả 201.
+        Kiểm tra quy tắc orderType trước khi đọc giỏ. Nếu sai, trả 400
+        VALIDATION_ERROR. Sau đó chưa có giỏ hoặc giỏ rỗng trả 400 EMPTY_CART.
+        Trong một transaction: đọc giỏ theo thứ tự dòng, kiểm tra ACTIVE và tồn
+        kho từng món, trừ kho, lưu đơn PENDING với snapshot tên/giá hiện tại từ
+        server, rồi dọn giỏ (giữ ID giỏ). Bất kỳ lỗi nào đều rollback toàn bộ.
+        Món không tồn tại trả 404 FOOD_NOT_FOUND, INACTIVE trả 409 FOOD_UNAVAILABLE,
+        thiếu kho trả 409 INSUFFICIENT_STOCK. Không có phí giao hàng/thuế trong tổng.
+        paymentMethod chỉ ghi nhận phương thức, không thực hiện thanh toán.
+        Có thể gửi Idempotency-Key để retry an toàn: cùng khách, cùng khóa và
+        cùng thông tin đặt trả lại cùng đơn (trạng thái hiện tại); đổi thông tin
+        trả 409 IDEMPOTENCY_KEY_REUSED. Khóa có 1–128 ký tự ASCII hiển thị.
+        Không có khóa, retry sau khi giỏ đã dọn có thể trả EMPTY_CART.
+        Deadlock/hết thời gian chờ khóa trả 409 CONCURRENT_UPDATE;
+        server không tự retry. Khi quá tải, trả 503 CHECKOUT_BUSY và Retry-After;
+        client nên chờ rồi retry với cùng Idempotency-Key.
       security:
         - bearerAuth: []
       parameters:
         - in: header
           name: Idempotency-Key
-          description: Bắt buộc khi bật checkout bất đồng bộ.
+          required: false
+          description: Khóa retry theo khách. Tùy chọn khi đồng bộ, bắt buộc ở dạng UUID khi dùng RabbitMQ.
           schema:
             type: string
-            format: uuid
+            minLength: 1
+            maxLength: 128
+            pattern: '^[!-~]+$'
       requestBody:
         required: true
         content:
@@ -738,6 +771,19 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: Checkout quá tải hoặc tài nguyên không sẵn sàng; retry theo Retry-After.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Số giây tối thiểu trước khi thử lại.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     get:
@@ -806,6 +852,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/orders/checkout-requests/{requestId}:
@@ -829,6 +877,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CheckoutRequestStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '404':
           $ref: '#/components/responses/NotFound'
   /api/orders/{orderId}:
@@ -857,6 +911,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -1167,7 +1223,11 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
     TooManyRequests:
-      description: Vượt giới hạn đăng nhập theo email hoặc IP.
+      description: >-
+        Vượt giới hạn tần suất. Đăng nhập trả LOGIN_RATE_LIMITED, đăng ký trả
+        REGISTER_RATE_LIMITED. API khác trả RATE_LIMITED, mặc định mỗi 60 giây
+        (byteme.rate-limit): đặt đơn 10 lần, sửa giỏ 60 lần, đọc đơn 120 lần theo
+        tài khoản; tìm kiếm 60 lần theo IP.
       headers:
         Retry-After:
           description: Số giây cần chờ trước khi thử lại.

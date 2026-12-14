@@ -39,6 +39,7 @@ import org.example.common.PageQuery;
 import org.example.dto.CreateOrderRequest;
 import org.example.entity.*;
 import org.example.service.OrderService;
+import org.example.repository.OrderItemWriteRepository;
 import org.example.shared.api.Role;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
@@ -86,10 +87,11 @@ class OrderIntegrationTest {
     @Autowired CacheManager caches;
     @Autowired TransactionTemplate transactions;
     @MockitoSpyBean CartService carts;
+    @MockitoSpyBean OrderItemWriteRepository itemWrites;
 
     @BeforeEach void seed() {
         caches.getCacheNames().forEach(name -> Objects.requireNonNull(caches.getCache(name)).invalidate());
-        for (String table : List.of("order_items", "orders", "cart_items", "carts", "foods", "categories", "users"))
+        for (String table : List.of("checkout_idempotency", "order_items", "orders", "cart_items", "carts", "foods", "categories", "users"))
             db.update("DELETE FROM " + table);
         new ResourceDatabasePopulator(new ClassPathResource("db/seed.sql"))
                 .execute(Objects.requireNonNull(db.getDataSource()));
@@ -246,6 +248,18 @@ class OrderIntegrationTest {
         assertEquals(1, completed.totalElements());
     }
 
+    @Test void employeeStatusCountsMatchDatabaseForEachTypeIncludingEmptyPages() {
+        for (var status : OrderStatus.values()) {
+            long expected = db.queryForObject("SELECT COUNT(*) FROM orders WHERE status = ?", Long.class, status.name());
+            assertEquals(expected, service.list(EMPLOYEE, Role.EMPLOYEE, status, null, 99, 2).totalElements());
+            for (var type : OrderType.values()) {
+                long filtered = db.queryForObject("SELECT COUNT(*) FROM orders WHERE status = ? AND order_type = ?",
+                        Long.class, status.name(), type.name());
+                assertEquals(filtered, service.list(EMPLOYEE, Role.EMPLOYEE, status, type, 99, 2).totalElements());
+            }
+        }
+    }
+
     @Test void readCartFetchesItemsAndFoodInTwoStatements() {
         var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         stats.setStatisticsEnabled(true);
@@ -285,6 +299,47 @@ class OrderIntegrationTest {
         assertEquals(order.items(), read.items());
         assertEquals(order.totalAmount(), read.totalAmount());
         assertEquals(order.createdAt(), read.createdAt());
+    }
+
+    @Test void checkoutPersistsTenItemsAndSameTransactionReadsThemInCartOrder() {
+        db.update("DELETE ci FROM cart_items ci JOIN carts c ON c.id=ci.cart_id WHERE c.user_id=?", CUSTOMER);
+        db.update("UPDATE foods SET stock_quantity=100 WHERE id BETWEEN 1 AND 10");
+        for (long id = 1; id <= 10; id++) carts.addToCart(CUSTOMER, new AddToCartRequest(id, 1));
+        transactions.executeWithoutResult(tx -> {
+            var created = service.create(CUSTOMER, dineIn());
+            assertEquals(10, created.items().size());
+            assertEquals(java.util.stream.LongStream.rangeClosed(1, 10).boxed().toList(),
+                    created.items().stream().map(item -> item.foodId()).toList());
+            assertEquals(created.items(), service.get(CUSTOMER, Role.CUSTOMER, created.id()).items());
+            assertEquals(10, db.queryForObject("SELECT COUNT(*) FROM order_items WHERE order_id=?", Integer.class, created.id()));
+        });
+        assertEquals(10, db.queryForObject("SELECT COUNT(*) FROM order_items WHERE order_id=(SELECT MAX(id) FROM orders)", Integer.class));
+    }
+
+    @Test void failureAfterBulkItemInsertRollsBackStockOrderAndCart() {
+        carts.addToCart(CUSTOMER, new AddToCartRequest(3L, 1));
+        int beforeStock = stock(1);
+        int beforeCart = db.queryForObject("SELECT COUNT(*) FROM cart_items WHERE cart_id=1", Integer.class);
+        doAnswer(call -> { call.callRealMethod(); throw new IllegalStateException("failure after insert"); })
+                .when(itemWrites).insertAndReload(any(), anyList());
+        assertThrows(RuntimeException.class, () -> service.create(CUSTOMER, dineIn()));
+        assertEquals(beforeStock, stock(1));
+        assertEquals(beforeCart, db.queryForObject("SELECT COUNT(*) FROM cart_items WHERE cart_id=1", Integer.class));
+        assertEquals(8, db.queryForObject("SELECT COUNT(*) FROM orders", Integer.class));
+        assertEquals(16, db.queryForObject("SELECT COUNT(*) FROM order_items", Integer.class));
+    }
+
+    @Test void checkoutPersistsMoreItemsThanOneBulkChunk() {
+        db.update("DELETE ci FROM cart_items ci JOIN carts c ON c.id=ci.cart_id WHERE c.user_id=?", CUSTOMER);
+        for (long id = 20001; id <= 20101; id++) {
+            db.update("INSERT INTO foods (id, category_id, name, price, stock_quantity, status) VALUES (?, 1, ?, 100, 10, 'ACTIVE')", id, "Bulk " + id);
+            db.update("INSERT INTO cart_items (cart_id, food_id, quantity) VALUES (1, ?, 1)", id);
+        }
+        var order = service.create(CUSTOMER, dineIn());
+        assertEquals(101, order.items().size());
+        assertEquals(20001L, order.items().getFirst().foodId());
+        assertEquals(20101L, order.items().getLast().foodId());
+        assertEquals(101, db.queryForObject("SELECT COUNT(*) FROM order_items WHERE order_id=?", Integer.class, order.id()));
     }
 
     @Test void timestampsAreStoredAsUtcWallClock() {

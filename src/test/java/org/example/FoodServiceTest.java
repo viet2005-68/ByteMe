@@ -21,7 +21,8 @@ import org.springframework.context.ApplicationEventPublisher;
 class FoodServiceTest {
     private final FoodRepository foods = mock(FoodRepository.class);
     private final CategoryRepository categories = mock(CategoryRepository.class);
-    private final FoodService service = new FoodService(foods, categories, mock(ApplicationEventPublisher.class));
+    private final FoodService service = new FoodService(foods, categories, mock(ApplicationEventPublisher.class),
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
 
     private static FoodRequest request(String name) {
         return request(1L, name);

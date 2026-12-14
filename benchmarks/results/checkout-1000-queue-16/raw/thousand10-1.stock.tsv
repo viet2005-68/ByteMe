@@ -1,0 +1,19 @@
+id	stock_quantity	active_sold	initial_stock
+1	9553	447	10000
+2	9566	434	10000
+3	9569	431	10000
+4	9530	470	10000
+5	9553	447	10000
+7	9566	434	10000
+8	9528	472	10000
+9	9535	465	10000
+status	COUNT(*)
+PENDING	768
+customers_with_food_in_cart
+0
+customers_with_duplicate_orders
+0
+customers_with_order_and_cart
+0
+invalid_admin_prices
+0

@@ -26,7 +26,7 @@ class LockedCartCheckoutTest {
     private final OrderRepository orders = mock(OrderRepository.class);
     private final CartService carts = mock(CartService.class);
     private final CheckoutItemsRepository items = mock(CheckoutItemsRepository.class);
-    private final OrderService service = new OrderService(orders, null, null, carts, null, null, Clock.systemUTC(), items);
+    private final OrderService service = new OrderService(orders, null, null, null, carts, null, null, Clock.systemUTC(), items);
     private final CreateOrderRequest request = new CreateOrderRequest(OrderType.DINE_IN, "A3", null, null,
             null, PaymentMethod.CASH, null);
     private final List<CheckoutLine> cart = List.of(new CheckoutLine(1, 9, 2), new CheckoutLine(2, 3, 1));

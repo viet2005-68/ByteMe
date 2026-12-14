@@ -1,0 +1,14 @@
+SET @owner=NULL, @typ=NULL, @status='PENDING';
+PREPARE s FROM 'EXPLAIN ANALYZE SELECT count(o.id) FROM orders o WHERE (? IS NULL OR o.user_id=?) AND (? IS NULL OR o.order_type=?) AND o.status IN (?)';
+EXECUTE s USING @owner,@owner,@typ,@typ,@status;
+DEALLOCATE PREPARE s;
+PREPARE s FROM 'EXPLAIN ANALYZE SELECT count(o.id) FROM orders o WHERE o.status=?';
+EXECUTE s USING @status;
+DEALLOCATE PREPARE s;
+SET @typ='DINE_IN', @status='COMPLETED';
+PREPARE s FROM 'EXPLAIN ANALYZE SELECT count(o.id) FROM orders o WHERE (? IS NULL OR o.user_id=?) AND (? IS NULL OR o.order_type=?) AND o.status IN (?)';
+EXECUTE s USING @owner,@owner,@typ,@typ,@status;
+DEALLOCATE PREPARE s;
+PREPARE s FROM 'EXPLAIN ANALYZE SELECT count(o.id) FROM orders o WHERE o.status=? AND o.order_type=?';
+EXECUTE s USING @status,@typ;
+DEALLOCATE PREPARE s;

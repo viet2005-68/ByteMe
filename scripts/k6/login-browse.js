@@ -3,7 +3,7 @@
 //   k6 run -e BASE_URL=http://localhost:8080 -e BROWSE_VUS=200 -e LOGIN_VUS=100 scripts/k6/login-browse.js
 //
 // Server phải nới rate limiter để đo tải (giống notebook Kaggle):
-//   AUTH_LOGIN_EMAIL_LIMIT=1000000 AUTH_LOGIN_IP_LIMIT=1000000
+//   AUTH_LOGIN_EMAIL_LIMIT=1000000 AUTH_LOGIN_IP_LIMIT=1000000 API_RATE_LIMIT_ENABLED=false
 // Login trả 503 (bulkhead đầy) hoặc 429 là hành vi mong đợi, không tính là lỗi;
 // tỉ lệ 503 được báo riêng qua metric login_rejected.
 import http from "k6/http";

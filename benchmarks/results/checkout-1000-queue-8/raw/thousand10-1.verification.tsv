@@ -1,0 +1,10 @@
+orders	total_items	invalid_orders
+773	7730	0
+remaining_carts	remaining_items	invalid_carts
+227	2270	0
+duplicate_customers
+0
+order_and_cart_customers
+0
+inventory_mismatches
+0

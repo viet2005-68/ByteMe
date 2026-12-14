@@ -10,6 +10,8 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.beans.factory.ObjectProvider;
 import org.example.platform.security.*;
 import org.example.common.ApiError;
 import org.example.shared.api.Role;
@@ -37,8 +39,10 @@ public class SecurityConfiguration {
           .authorizeHttpRequests(auth->auth.anyRequest().permitAll())
           .addFilterBefore(new LoginIpFilter(limiter,json),UsernamePasswordAuthenticationFilter.class).build();
     }
-    @Bean @Order(2) SecurityFilterChain protectedApi(HttpSecurity http,ObjectMapper json) throws Exception {
+    @Bean @Order(2) SecurityFilterChain protectedApi(HttpSecurity http,ObjectMapper json,ObjectProvider<ApiRateLimiter> rateLimits) throws Exception {
         headers(http);
+        // Sau xác thực JWT để đếm theo tài khoản; tắt bằng byteme.rate-limit.enabled=false (khi đo tải).
+        rateLimits.ifAvailable(limiter->http.addFilterAfter(new ApiRateLimitFilter(limiter,json),BearerTokenAuthenticationFilter.class));
         return http.csrf(csrf->csrf.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
           .authorizeHttpRequests(auth->auth
               // Pha 2 (ADR-01): metrics chỉ cho tiến trình trên cùng máy (bộ benchmark), không mở ra ngoài.

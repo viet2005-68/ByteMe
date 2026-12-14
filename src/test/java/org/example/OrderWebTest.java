@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.example.common.CheckoutBusyException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -22,6 +23,8 @@ import org.example.dto.OrderPage;
 import org.example.entity.*;
 import org.example.service.CheckoutCoordinator;
 import org.example.service.OrderService;
+import org.example.service.IdempotentCheckoutService;
+import org.example.service.CheckoutAdmission;
 import org.example.platform.security.LoginRateLimiter;
 import org.example.shared.api.Role;
 import static org.mockito.ArgumentMatchers.*;
@@ -31,11 +34,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(OrderController.class)
 @ActiveProfiles("test")
-@Import(SecurityConfiguration.class)
+@Import({SecurityConfiguration.class, CheckoutAdmission.class})
 class OrderWebTest {
     @Autowired MockMvc http;
     @MockitoBean OrderService service;
     @MockitoBean CheckoutCoordinator checkout;
+    @MockitoBean IdempotentCheckoutService idempotentCheckout;
     @MockitoBean JwtDecoder decoder;
     @MockitoBean LoginRateLimiter limiter;
 
@@ -106,6 +110,38 @@ class OrderWebTest {
                 .andExpect(jsonPath("$.userId").value(4)).andExpect(jsonPath("$.tableNumber").value("B05"));
         verify(service).create(eq(4L), eq(new org.example.dto.CreateOrderRequest(
                 OrderType.DINE_IN, "B05", null, null, null, PaymentMethod.CASH, null)));
+    }
+
+    @Test void creationWithIdempotencyKeyUsesRetrySafeService() throws Exception {
+        when(idempotentCheckout.create(eq(4L), eq("retry-1"), any()))
+                .thenReturn(order(OrderType.DINE_IN, OrderStatus.PENDING));
+        http.perform(post("/api/orders").header("Authorization", "Bearer customer")
+                .header("Idempotency-Key", "retry-1").contentType("application/json")
+                .content("{\"orderType\":\"DINE_IN\",\"tableNumber\":\"B05\",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isCreated()).andExpect(header().string("Location", "/api/orders/1001"));
+        verify(idempotentCheckout).create(eq(4L), eq("retry-1"), any());
+        verify(service, never()).create(anyLong(), any());
+        verify(checkout, never()).submit(anyLong(), any());
+    }
+
+    @Test void creationWithoutKeyUsesEnabledBatchCoordinator() throws Exception {
+        when(checkout.enabled()).thenReturn(true);
+        when(checkout.submit(anyLong(), any())).thenReturn(order(OrderType.DINE_IN, OrderStatus.PENDING));
+        http.perform(post("/api/orders").header("Authorization", "Bearer customer")
+                .contentType("application/json")
+                .content("{\"orderType\":\"DINE_IN\",\"tableNumber\":\"B05\",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isCreated());
+        verify(checkout).submit(eq(4L), any());
+        verifyNoInteractions(idempotentCheckout);
+    }
+
+    @Test void busyCheckoutReturnsRetryAfter() throws Exception {
+        when(service.create(anyLong(), any())).thenThrow(new CheckoutBusyException());
+        http.perform(post("/api/orders").header("Authorization", "Bearer customer").contentType("application/json")
+                .content("{\"orderType\":\"DINE_IN\",\"tableNumber\":\"B05\",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isServiceUnavailable()).andExpect(header().string("Retry-After", "1"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("CHECKOUT_BUSY"));
     }
 
     @Test void listAndDetailReturnPageAndSnapshot() throws Exception {

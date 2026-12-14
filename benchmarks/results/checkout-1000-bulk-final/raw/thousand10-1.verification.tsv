@@ -1,0 +1,10 @@
+orders	total_items	invalid_orders
+999	9990	0
+remaining_carts	remaining_items	invalid_carts
+1	10	0
+duplicate_customers
+0
+order_and_cart_customers
+0
+inventory_mismatches
+0

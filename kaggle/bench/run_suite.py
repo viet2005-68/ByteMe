@@ -36,6 +36,9 @@ BASE_ENV = {
     "AUTH_LOGIN_EMAIL_LIMIT": "1000000",
     "AUTH_LOGIN_IP_LIMIT": "1000000",
     "AUTH_LOGIN_WINDOW_SECONDS": "900",
+    # Rate limit API/đăng ký (ADR-08): k6 chạy từ một IP với ít tài khoản, nên tắt khi đo các kịch bản cũ.
+    "API_RATE_LIMIT_ENABLED": "false",
+    "AUTH_REGISTER_IP_LIMIT": "1000000",
     "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": "50",
     "SERVER_TOMCAT_THREADS_MAX": "200",
 }

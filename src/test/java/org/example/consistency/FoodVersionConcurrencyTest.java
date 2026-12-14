@@ -6,17 +6,24 @@ import org.example.entity.OrderStatus;
 import org.example.entity.OrderType;
 import org.example.entity.PaymentMethod;
 import org.example.service.FoodService;
+import org.example.service.OrderService;
+import org.example.repository.FoodRepository;
+import org.example.dto.CreateOrderRequest;
 import org.example.shared.api.Role;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.dao.OptimisticLockingFailureException;
 
 import java.math.BigDecimal;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -30,6 +37,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class FoodVersionConcurrencyTest extends AbstractIntegrationTest {
     @Autowired FoodService foods;
+    @Autowired OrderService orders;
+    @Autowired FoodRepository foodRepository;
+    @Autowired PlatformTransactionManager transactions;
     @Autowired JdbcTemplate db;
 
     @Test void concurrentAdminEditDetectsConflict() throws Exception {
@@ -66,5 +76,24 @@ class FoodVersionConcurrencyTest extends AbstractIntegrationTest {
         assertEquals(0, otherErrors.get(), "Không được có lỗi khác");
         assertEquals(25, stock(1), "Tồn kho phản ánh đúng một lần cập nhật, không bị ghi đè");
         assertEquals("ACTIVE", foods.getFoodById(1L).status());
+    }
+
+    @Test void adminStaleStockCannotOverwriteCheckout() {
+        db.update("UPDATE foods SET stock_quantity = 20 WHERE id = 1");
+        var request = new FoodRequest(1L, "Phở bò tái", null, new BigDecimal("70000"),
+                null, 25, "ACTIVE");
+        assertThrows(OptimisticLockingFailureException.class, () ->
+                new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                    assertEquals(20, foodRepository.findById(1L).orElseThrow().getStockQuantity());
+                    try {
+                        CompletableFuture.runAsync(() -> orders.create(4L,
+                                new CreateOrderRequest(OrderType.DINE_IN, "B05", null, null, null,
+                                        PaymentMethod.CASH, null))).get(10, TimeUnit.SECONDS);
+                    } catch (Exception error) {
+                        throw new AssertionError("Checkout failed", error);
+                    }
+                    foods.updateFood(1L, request);
+                }));
+        assertEquals(18, stock(1), "Checkout reserves two portions, stale admin write rolls back");
     }
 }

@@ -163,6 +163,19 @@ tham số để lấy toàn bộ kết quả như trước.
 ## 5. Quy trình Đặt hàng & Vòng đời đơn
 
 ### Tạo đơn hàng (`POST /api/orders`)
+
+Khi bật [checkout bất đồng bộ qua RabbitMQ](#thử-nghiệm-checkout-bất-đồng-bộ-qua-rabbitmq), client phải gửi UUID trong `Idempotency-Key` và theo dõi kết quả qua `Location` sau khi nhận `202 Accepted`.
+
+Ở chế độ đồng bộ mặc định, checkout hỗ trợ header tùy chọn `Idempotency-Key` (1–128 ký tự ASCII hiển thị). Retry cùng khách, khóa và thông tin đặt trả cùng đơn với trạng thái hiện tại, kể cả khi giỏ đã đổi. Dùng lại khóa với thông tin khác trả `409 IDEMPOTENCY_KEY_REUSED`. Chỉ lần thành công mới giữ khóa; nếu checkout rollback có thể thử lại. Không tự động hết hạn khóa.
+
+Ở chế độ đồng bộ, checkout có `Idempotency-Key` chạy transaction riêng, với tối đa 32 transaction đồng thời và 500 request chờ tối đa 4 giây theo mặc định. Điều chỉnh bằng `CHECKOUT_MAX_CONCURRENCY`, `CHECKOUT_QUEUE_SIZE`, `CHECKOUT_MAX_WAIT`. Checkout không có khóa dùng bộ gom lô và hàng đợi riêng (mặc định 4 worker, 2.000 request chờ tối đa 5 giây); khi tắt batching, đường này dùng giới hạn `CHECKOUT_*`. Hai giới hạn áp dụng riêng từng backend và cùng chia sẻ pool DB, nên cần tính tổng số kết nối khi cấu hình. Khi quá tải API trả `503 CHECKOUT_BUSY` kèm `Retry-After: 1`; client nên retry có backoff và giữ nguyên `Idempotency-Key`.
+
+Với database hiện có, áp dụng [migration V8](src/main/resources/db/migration/V8__checkout_idempotency.sql) trước khi dùng header này.
+
+```sh
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE"' < src/main/resources/db/migration/V8__checkout_idempotency.sql
+```
+
 Client không gửi danh sách món hay đơn giá; hệ thống tự đọc từ giỏ hàng hiện tại và tính toán tổng tiền.
 
 - **Đơn ăn tại chỗ (`DINE_IN`):**
@@ -264,6 +277,14 @@ Mục tiêu: bão login không kéo chậm luồng đọc; quá tải thì trả
 
 Số đo local (Kaggle còn chờ): khi 100 luồng login chạy song song, browse P95 giảm từ 9,9 s xuống 430 ms. Xem `docs/phase2/ADR-04-auth-do-san-sang-bao-mat.md` và `kaggle/results/phase2-auth-resilience/`.
 
+### 8.2.1 Rate limiting hai lớp
+
+Chi tiết: `docs/phase2/ADR-08-rate-limiting.md`.
+
+- **Gateway (Nginx, `deploy/nginx.conf`):** chặn theo IP trước khi request vào JVM. Đăng nhập/đăng ký 1 r/s, tìm kiếm 10 r/s, các API khác 50 r/s; `/api/orders` và `/api/cart` thêm giới hạn theo token. `/actuator/*` (trừ health) bị chặn.
+- **Backend:** đăng nhập chỉ tính lượt sai mật khẩu (10 lần mỗi cặp email + IP, 50 lần mỗi email); đăng ký 5 lần/giờ mỗi IP; đặt đơn 10, sửa giỏ 60, đọc đơn 120 lần/phút mỗi tài khoản; tìm kiếm 60 lần/phút mỗi IP. Vượt quota trả `429` + `Retry-After`.
+- Khi đo tải từ một IP, đặt `API_RATE_LIMIT_ENABLED=false` (bộ chạy benchmark đã đặt sẵn).
+
 ### 8.3 Chạy thử nghiệm
 
 - **Unit & Architecture Test (không yêu cầu Docker):**
@@ -329,9 +350,9 @@ cập nhật. Dùng `GET /api/orders/{orderId}` khi mở đơn để xem đầy 
 API danh sách mặc định trả `view=full`.
 
 Với MySQL hiện hữu, dừng các tiến trình ghi đơn rồi áp dụng
-[migration V8](src/main/resources/db/migration/V8__employee_order_counts.sql)
+[migration V10](src/main/resources/db/migration/V10__employee_order_counts.sql)
 bằng tài khoản quản trị MySQL trước khi chạy backend mới. Database mới có
-sẵn bảng và trigger qua `db/schema.sql`.
+sẵn bảng và trigger qua `db/schema.sql`. Nếu đã chạy `V8__employee_order_counts.sql` trên nhánh này thì có thể bỏ qua V10 vì chỉ đổi tên file. V8 hiện tại tạo bảng `checkout_idempotency` và cần chạy riêng.
 
 ### Thử nghiệm checkout bất đồng bộ qua RabbitMQ
 

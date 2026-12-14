@@ -8,11 +8,13 @@ import org.example.entity.OrderType;
 import org.example.entity.PaymentMethod;
 import org.example.service.CartService;
 import org.example.service.CheckoutCoordinator;
+import org.example.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Map;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -34,6 +36,23 @@ class CheckoutBatchingIntegrationTest extends AbstractIntegrationTest {
     @Autowired CheckoutCoordinator checkout;
     @Autowired CartService carts;
     @Autowired JdbcTemplate db;
+    @Autowired OrderService orders;
+
+    @Test void batchWithManyItemsPersistsEachCartAndConservesStock() {
+        db.update("UPDATE foods SET stock_quantity = 100000 WHERE id IN (1,2,3,4)");
+        for (long user : List.of(3101L, 3102L)) {
+            ensureBuyer(user);
+            for (long food : List.of(1L, 2L, 3L, 4L)) carts.addToCart(user, new AddToCartRequest(food, 1));
+        }
+        var result = orders.createBatch(List.of(new OrderService.CheckoutCommand(3101L, REQUEST),
+                new OrderService.CheckoutCommand(3102L, REQUEST)));
+        assertEquals(2, result.size());
+        for (var order : result) {
+            assertEquals(4, order.items().size());
+            for (long food : List.of(1L, 2L, 3L, 4L)) assertEquals(1, inOrder(order.id(), food));
+        }
+        for (long food : List.of(1L, 2L, 3L, 4L)) assertEquals(99998, stock(food));
+    }
 
     private interface Buyer { void run(long userId) throws Exception; }
 

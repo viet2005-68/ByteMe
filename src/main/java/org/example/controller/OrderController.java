@@ -17,6 +17,8 @@ import org.example.entity.OrderType;
 import org.example.service.CheckoutCoordinator;
 import org.example.service.OrderService;
 import org.example.service.AsyncCheckoutService;
+import org.example.service.CheckoutAdmission;
+import org.example.service.IdempotentCheckoutService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.example.shared.api.AuthenticatedUser;
 import org.springframework.http.CacheControl;
@@ -35,6 +37,8 @@ public class OrderController {
 
     private final OrderService orderService;
     private final CheckoutCoordinator checkout;
+    private final IdempotentCheckoutService idempotentCheckout;
+    private final CheckoutAdmission checkoutAdmission;
     private final ObjectMapper json;
     private final EmployeeOrderPages employeeSummaries = new EmployeeOrderPages();
 
@@ -48,21 +52,23 @@ public class OrderController {
     @PostMapping
     public ResponseEntity<?> create(@AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CreateOrderRequest request,
-            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
+            @RequestHeader(name = "Idempotency-Key", required = false) String key) {
+        long customerId = CurrentUser.id(user);
         if (asyncCheckout != null) {
             UUID requestId;
             try {
-                requestId = UUID.fromString(idempotencyKey == null ? "" : idempotencyKey);
+                requestId = UUID.fromString(key == null ? "" : key);
             } catch (IllegalArgumentException invalid) {
                 throw BusinessException.invalid("CHECKOUT_KEY_REQUIRED", "Idempotency-Key phải là UUID.");
             }
-            var result = asyncCheckout.accept(CurrentUser.id(user), requestId, request);
+            var result = asyncCheckout.accept(customerId, requestId, request);
             return ResponseEntity.accepted().location(URI.create("/api/orders/checkout-requests/" + requestId))
                     .cacheControl(CacheControl.noStore()).body(result);
         }
-        // Use the authenticated customer's ID.
-        // Pha 2 (ADR-07): đặt đơn qua bộ gộp lô; lỗi nghiệp vụ trả về y như trước.
-        OrderDto order = checkout.submit(CurrentUser.id(user), request);
+        OrderDto order = key == null && checkout.enabled()
+                ? checkout.submit(customerId, request)
+                : checkoutAdmission.execute(() -> key == null ? checkout.submit(customerId, request)
+                    : idempotentCheckout.create(customerId, key, request));
         // Return the new order's location.
         return ResponseEntity.created(URI.create("/api/orders/" + order.id()))
                 .cacheControl(CacheControl.noStore()).body(order);

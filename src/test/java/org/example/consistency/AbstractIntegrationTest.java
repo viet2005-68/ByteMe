@@ -35,7 +35,7 @@ abstract class AbstractIntegrationTest {
     @Autowired JdbcTemplate db;
 
     @BeforeEach void seed() {
-        for (String table : List.of("order_items", "orders", "cart_items", "carts", "foods", "categories", "users"))
+        for (String table : List.of("checkout_idempotency", "order_items", "orders", "cart_items", "carts", "foods", "categories", "users"))
             db.update("DELETE FROM " + table);
         new ResourceDatabasePopulator(new ClassPathResource("db/seed.sql"))
                 .execute(Objects.requireNonNull(db.getDataSource()));

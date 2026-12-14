@@ -15,6 +15,7 @@ import org.example.dto.OrderReadItem;
 import org.example.entity.*;
 import org.example.repository.OrderReadRepository;
 import org.example.repository.OrderRepository;
+import org.example.repository.OrderItemWriteRepository;
 import org.example.shared.api.Role;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -47,6 +48,7 @@ public class OrderService {
             .collect(Collectors.joining("\",\"", "[\"", "\"]"));
 
     private final OrderRepository orders;
+    private final OrderItemWriteRepository orderItemWrites;
     private final OrderReadRepository orderReads;
     private final EmployeeOrderSummaryRepository employeeSummaries;
     private final CartService cartService;
@@ -98,11 +100,7 @@ public class OrderService {
         List<OrderDto> result = new ArrayList<>(commands.size());
         for (int i = 0; i < commands.size(); i++) {
             Order order = saved.get(i);
-            carts.get(commands.get(i).customerId()).forEach((foodId, quantity) -> {
-                FoodDto food = reserved.get(foodId);
-                addItem(order, food, food.price(), quantity);
-            });
-            result.add(OrderDto.fromEntity(order));
+            result.add(writeItems(order, carts.get(commands.get(i).customerId()), reserved));
         }
         return result;
     }
@@ -141,11 +139,25 @@ public class OrderService {
         // Trừ kho theo mã món tăng dần, rồi thêm dòng đơn theo thứ tự giỏ hàng.
         // Lỗi kho sẽ rollback cả header và thao tác dọn giỏ.
         Map<Long, FoodDto> reserved = foodService.reserveStock(cart);
-        cart.forEach((foodId, quantity) -> {
-            FoodDto food = reserved.get(foodId);
-            addItem(saved, food, food.price(), quantity);
-        });
-        return OrderDto.fromEntity(saved);
+        return writeItems(saved, cart, reserved);
+    }
+
+    private OrderDto writeItems(Order saved, Map<Long, Integer> cart, Map<Long, FoodDto> reserved) {
+        // For small carts, the original JPA path avoids the reload queries required by JDBC.
+        if (cart.size() < 4) {
+            cart.forEach((foodId, quantity) -> {
+                FoodDto food = reserved.get(foodId);
+                addItem(saved, food, food.price(), quantity);
+            });
+            return OrderDto.fromEntity(saved);
+        }
+        List<OrderItem> items = cart.entrySet().stream().map(entry -> {
+            FoodDto food = reserved.get(entry.getKey());
+            return OrderItem.builder().order(saved).foodId(food.id()).foodName(food.name())
+                    .unitPrice(food.price()).quantity(entry.getValue()).build();
+        }).toList();
+        Order reloaded = orderItemWrites.insertAndReload(saved, items);
+        return OrderDto.fromEntity(reloaded);
     }
 
     @Transactional
@@ -204,9 +216,14 @@ public class OrderService {
         List<OrderDto> content = cqrsEnabled
                 ? readProjections(ownerId, statuses, type, page, size)
                 : orders.findPage(ownerId, statuses, type, page, size).stream().map(OrderDto::fromEntity).toList();
-        long total = role == Role.EMPLOYEE && status == null
-                ? orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name())
-                : orders.countMatching(ownerId, statuses, type);
+        long total;
+        if (role == Role.EMPLOYEE && status == null) {
+            total = orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name());
+        } else if (role == Role.EMPLOYEE) {
+            total = type == null ? orders.countByStatus(status) : orders.countByStatusAndOrderType(status, type);
+        } else {
+            total = orders.countMatching(ownerId, statuses, type);
+        }
         return new OrderPage(content, page, size, total);
     }
 

@@ -1,0 +1,12 @@
+
+distributed: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=48.54
+  order: median_p95_ms=56.93
+
+hot: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=141.33
+  order: median_p95_ms=245.55
+
+hot-keyed: runs=3, checks_failed=0, stock_ok=True
+  add: median_p95_ms=167.38
+  order: median_p95_ms=298.41

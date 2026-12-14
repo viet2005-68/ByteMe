@@ -9,6 +9,9 @@ const warmSeconds = Number(process.env.BYTEME_WARM_SECONDS ?? 5);
 const durationSeconds = Number(process.env.BYTEME_DURATION_SECONDS ?? 15);
 const cooldownSeconds = Number(process.env.BYTEME_COOLDOWN_SECONDS ?? 0);
 const scenarios = (process.env.BYTEME_SCENARIOS ?? 'browse,employee-queue').split(',');
+const orderFilter = process.env.BYTEME_ORDER_FILTER ?? 'mixed';
+const orderFilters = { queue: '', pending: '&status=PENDING', delivery: '&orderType=DELIVERY',
+    completed: '&status=COMPLETED&orderType=DINE_IN' };
 const keywords = ['phở', 'bún', 'cơm', 'gỏi', 'bánh', 'chè', 'súp', 'cháo', 'trà', 'cà phê'];
 
 function request(agent, path, { token, body, includeBody = false } = {}) {
@@ -38,8 +41,8 @@ function request(agent, path, { token, body, includeBody = false } = {}) {
 function routes(scenario, vu, step) {
     const i = vu + step;
     if (scenario === 'employee-queue') {
-        const filter = ['', '&status=PENDING', '&orderType=DELIVERY', '&status=COMPLETED&orderType=DINE_IN'];
-        return ['orders', `/api/orders?page=${i % 20}&size=20${filter[i % filter.length]}`];
+        const filter = orderFilter === 'mixed' ? Object.values(orderFilters)[i % 4] : orderFilters[orderFilter];
+        return ['orders', `/api/orders?page=${i % 20}&size=20${filter}`];
     }
     switch (step % 3) {
         case 0:
@@ -90,7 +93,7 @@ async function run(scenario, vus, repeat, token) {
     const endpoints = Object.fromEntries([...buckets].map(([label, samples]) =>
         [label, summarize(samples, measurementSeconds)]));
     return {
-        scenario, vus, repeat, warmSeconds, durationSeconds, measurementSeconds: +measurementSeconds.toFixed(3),
+        scenario, vus, repeat, orderFilter, warmSeconds, durationSeconds, measurementSeconds: +measurementSeconds.toFixed(3),
         clientEventLoopP95Ms: +(delay.percentile(95) / 1e6).toFixed(2),
         all: summarize([...buckets.values()].flat(), measurementSeconds), endpoints,
     };
@@ -101,7 +104,8 @@ if (baseUrl.protocol !== 'http:' || !levels.every(vus => Number.isInteger(vus) &
     || !Number.isFinite(durationSeconds) || durationSeconds <= 0
     || !Number.isFinite(warmSeconds) || warmSeconds < 0
     || !Number.isFinite(cooldownSeconds) || cooldownSeconds < 0
-    || !scenarios.every(scenario => ['browse', 'employee-queue'].includes(scenario))) {
+    || !scenarios.every(scenario => ['browse', 'employee-queue'].includes(scenario))
+    || !(orderFilter === 'mixed' || Object.hasOwn(orderFilters, orderFilter))) {
     throw new Error('Invalid benchmark settings');
 }
 const tokenAgent = new http.Agent();

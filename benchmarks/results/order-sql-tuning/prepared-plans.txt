@@ -1,0 +1,16 @@
+EXPLAIN
+-> Aggregate: count(o.id)  (cost=3336 rows=1) (actual time=16.3..16.3 rows=1 loops=1)
+    -> Index lookup on o using ix_orders_status_created_id (status='PENDING')  (cost=1824 rows=15116) (actual time=1.39..16 rows=8334 loops=1)
+
+EXPLAIN
+-> Aggregate: count(o.id)  (cost=3072 rows=1) (actual time=4.95..4.95 rows=1 loops=1)
+    -> Covering index lookup on o using ix_orders_status_created_id (status='PENDING')  (cost=1560 rows=15116) (actual time=0.605..4.5 rows=8334 loops=1)
+
+EXPLAIN
+-> Aggregate: count(o.id)  (cost=600 rows=1) (actual time=25..25 rows=1 loops=1)
+    -> Filter: (o.order_type = 'DINE_IN')  (cost=456 rows=1435) (actual time=1.4..24.5 rows=8333 loops=1)
+        -> Index lookup on o using ix_orders_status_created_id (status='COMPLETED')  (cost=456 rows=14350) (actual time=1.4..20.5 rows=8334 loops=1)
+
+EXPLAIN
+-> Aggregate: count(o.id)  (cost=3109 rows=1) (actual time=11.8..11.8 rows=1 loops=1)
+    -> Covering index lookup on o using ix_orders_status_type (status='COMPLETED', order_type='DINE_IN')  (cost=1594 rows=15148) (actual time=0.841..11.2 rows=8333 loops=1)
