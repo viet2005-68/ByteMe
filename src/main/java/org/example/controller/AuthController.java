@@ -12,11 +12,13 @@ public class AuthController {
     private final RegisterService register;
     private final LoginService login;
     private final LoginRateLimiter limiter;
+    private final RefreshTokenService sessions;
 
-    public AuthController(RegisterService register, LoginService login, LoginRateLimiter limiter) {
+    public AuthController(RegisterService register, LoginService login, LoginRateLimiter limiter, RefreshTokenService sessions) {
         this.register = register;
         this.login = login;
         this.limiter = limiter;
+        this.sessions = sessions;
     }
 
     @PostMapping(path = "/api/auth/register", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -40,7 +42,18 @@ public class AuthController {
             throw e;
         }
         limiter.succeeded(email, ip);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new TokenResponse(result.token().value(), "Bearer", result.token().expiresIn(), result.user()));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(TokenResponse.of(sessions.start(result)));
+    }
+
+    // Gia hạn phiên không cần mật khẩu: không chạy BCrypt, không đi qua bulkhead băm.
+    @PostMapping(path = "/api/auth/refresh", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<TokenResponse> refresh(@RequestBody RefreshRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(TokenResponse.of(sessions.refresh(request.refreshToken())));
+    }
+
+    @PostMapping(path = "/api/auth/logout")
+    public ResponseEntity<Void> logout(@RequestBody RefreshRequest request) {
+        sessions.revoke(request.refreshToken());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 }

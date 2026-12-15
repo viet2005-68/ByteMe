@@ -132,7 +132,7 @@ bash scripts/issue-local-tokens.sh
 | UC | Method | Endpoint | Quyền hạn | Mô tả tóm tắt |
 | :--- | :--- | :--- | :--- | :--- |
 | **UC01** | POST | `/api/auth/register` | Public | Đăng ký tài khoản khách hàng |
-| **UC02** | POST | `/api/auth/token` | Public | Đăng nhập và nhận accessToken JWT |
+| **UC02** | POST | `/api/auth/token` | Public | Đăng nhập, nhận accessToken JWT và refreshToken |
 | **UC03** | GET | `/api/foods?categoryId=` | Public | Xem danh sách món ăn đang bán |
 | **UC04** | GET | `/api/foods/{id}` | Public | Xem chi tiết thông tin một món ăn |
 | **UC05** | GET | `/api/foods/search?q=&categoryId=` | Public | Tìm kiếm món ăn theo từ khóa và danh mục |
@@ -157,6 +157,9 @@ Khi gửi một trong hai tham số, giá trị mặc định của tham số c�
 hoặc `size=20`. `size` từ 1 đến 100. Body là mảng JSON và header `X-Total-Count`
 chứa tổng số bản ghi khớp bộ lọc, kể cả khi trang trả về mảng rỗng. Bỏ cả hai
 tham số để lấy toàn bộ kết quả như trước.
+
+Ngoài 18 use case: `POST /api/auth/refresh` (đổi refresh token lấy access token mới) và
+`POST /api/auth/logout` (thu hồi refresh token), xem mục 8.2.2.
 
 ---
 
@@ -282,6 +285,15 @@ Chi tiết: `docs/phase2/ADR-08-rate-limiting.md`.
 - **Gateway (Nginx, `deploy/nginx.conf`):** chặn theo IP trước khi request vào JVM. Đăng nhập/đăng ký 1 r/s, tìm kiếm 10 r/s, các API khác 50 r/s; `/api/orders` và `/api/cart` thêm giới hạn theo token. `/actuator/*` (trừ health) bị chặn.
 - **Backend:** đăng nhập chỉ tính lượt sai mật khẩu (10 lần mỗi cặp email + IP, 50 lần mỗi email); đăng ký 5 lần/giờ mỗi IP; đặt đơn 10, sửa giỏ 60, đọc đơn 120 lần/phút mỗi tài khoản; tìm kiếm 60 lần/phút mỗi IP. Vượt quota trả `429` + `Retry-After`.
 - Khi đo tải từ một IP, đặt `API_RATE_LIMIT_ENABLED=false` (bộ chạy benchmark đã đặt sẵn).
+
+### 8.2.2 Refresh token
+
+Chi tiết: `docs/phase2/ADR-09-refresh-token.md`.
+
+- `POST /api/auth/token` trả thêm `refreshToken` (sống 14 ngày). `POST /api/auth/refresh` đổi refresh token lấy access token mới mà không cần mật khẩu, nên không chạy BCrypt. `POST /api/auth/logout` thu hồi refresh token và luôn trả `204`.
+- DB chỉ lưu SHA-256 của token. Mỗi lần refresh cấp token mới và vô hiệu token cũ. Gửi lại token đã dùng thì cả phiên bị thu hồi. Một phiên dài tối đa 30 ngày kể từ lần đăng nhập bằng mật khẩu.
+- Cấu hình: `AUTH_REFRESH_TOKEN_TTL`, `AUTH_REFRESH_TOKEN_MAX_LIFETIME`, `AUTH_REFRESH_TOKEN_CLEANUP_INTERVAL`.
+- Đo local (500 VU, 4 CPU): khi client dùng refresh thay cho đăng nhập lại, lỗi giảm từ 9,99 % (`503 LOGIN_BUSY`) xuống 0 %, P95 từ 798 ms xuống 533 ms. Kịch bản Kaggle: `kaggle/k6/mixed-refresh.js`.
 
 ### 8.3 Chạy thử nghiệm
 

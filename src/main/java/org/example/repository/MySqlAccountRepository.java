@@ -61,6 +61,16 @@ public class MySqlAccountRepository implements AccountRepository {
         }
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<AccountRecord> findById(long id) {
+        try {
+            return userRepository.findById(id).map(MySqlAccountRepository::map);
+        } catch (RuntimeException e) {
+            throw new AccountPersistenceException(e);
+        }
+    }
+
     private static AccountRecord map(User row) {
         return new AccountRecord(row.getId().toString(), row.getFullName(), row.getEmail(), row.getPhone(),
                                  Role.valueOf(row.getRole()), AccountStatus.valueOf(row.getStatus()));

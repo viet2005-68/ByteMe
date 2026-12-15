@@ -34,7 +34,7 @@ public class SecurityConfiguration {
     }
     @Bean @Order(1) SecurityFilterChain publicAuth(HttpSecurity http,LoginRateLimiter limiter,ObjectMapper json) throws Exception {
         headers(http);
-        return http.securityMatcher("/api/auth/register","/api/auth/token")
+        return http.securityMatcher("/api/auth/register","/api/auth/token","/api/auth/refresh","/api/auth/logout")
           .csrf(csrf->csrf.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
           .authorizeHttpRequests(auth->auth.anyRequest().permitAll())
           .addFilterBefore(new LoginIpFilter(limiter,json),UsernamePasswordAuthenticationFilter.class).build();

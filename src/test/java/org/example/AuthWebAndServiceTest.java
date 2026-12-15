@@ -38,6 +38,7 @@ class AuthWebAndServiceTest {
     @MockitoBean RegisterService registerService;
     @MockitoBean LoginService loginService;
     @MockitoBean LoginRateLimiter limiter;
+    @MockitoBean RefreshTokenService sessions;
     @MockitoBean JwtDecoder decoder;
 
     AccountRepository repository;
@@ -149,7 +150,10 @@ class AuthWebAndServiceTest {
     void webLoginEndpoint() throws Exception {
         var user = new AccountRecord("1", "Nguyen Van A", "a@example.com", "0900000001", Role.CUSTOMER, AccountStatus.ACTIVE);
         var token = new AccessToken("jwt-token-abc", 5400, java.time.Instant.now().plusSeconds(5400));
-        when(loginService.login(any())).thenReturn(new LoginResult(token, user));
+        var login = new LoginResult(token, user);
+        when(loginService.login(any())).thenReturn(login);
+        var refresh = new RefreshToken("r".repeat(43), 1209600, java.time.Instant.now().plusSeconds(1209600));
+        when(sessions.start(login)).thenReturn(new SessionTokens(token, refresh, user));
 
         http.perform(post("/api/auth/token")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -163,6 +167,8 @@ class AuthWebAndServiceTest {
                 .andExpect(jsonPath("$.accessToken").value("jwt-token-abc"))
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").value(5400))
+                .andExpect(jsonPath("$.refreshToken").value("r".repeat(43)))
+                .andExpect(jsonPath("$.refreshExpiresIn").value(1209600))
                 .andExpect(jsonPath("$.user.id").value("1"));
         verify(limiter).attempt("a@example.com", "127.0.0.1");
         verify(limiter).succeeded("a@example.com", "127.0.0.1");
@@ -217,5 +223,36 @@ class AuthWebAndServiceTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.status").value(503))
                 .andExpect(jsonPath("$.code").value("LOGIN_BUSY"));
+    }
+
+    @Test
+    void refreshEndpointRotatesWithoutPasswordAndMapsInvalidTokenTo401() throws Exception {
+        var user = new AccountRecord("1", "Nguyen Van A", "a@example.com", "0900000001", Role.CUSTOMER, AccountStatus.ACTIVE);
+        var token = new AccessToken("jwt-new", 5400, java.time.Instant.now().plusSeconds(5400));
+        var refresh = new RefreshToken("n".repeat(43), 1209600, java.time.Instant.now().plusSeconds(1209600));
+        when(sessions.refresh("o".repeat(43))).thenReturn(new SessionTokens(token, refresh, user));
+        when(sessions.refresh("x".repeat(43)))
+                .thenThrow(new AuthFailure("INVALID_REFRESH_TOKEN", "Refresh token không hợp lệ hoặc đã hết hạn."));
+
+        http.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + "o".repeat(43) + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.accessToken").value("jwt-new"))
+                .andExpect(jsonPath("$.refreshToken").value("n".repeat(43)));
+        http.perform(post("/api/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + "x".repeat(43) + "\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+        verifyNoInteractions(loginService);
+        verify(limiter, never()).attempt(anyString(), anyString());
+    }
+
+    @Test
+    void logoutReturns204() throws Exception {
+        http.perform(post("/api/auth/logout").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + "o".repeat(43) + "\"}"))
+                .andExpect(status().isNoContent());
+        verify(sessions).revoke("o".repeat(43));
     }
 }

@@ -9,4 +9,5 @@ public interface AccountRepository {
     boolean existsByEmailOrPhone(String email, String phone);
     AccountRecord createCustomer(NewCustomer input);
     Optional<AccountCredential> findCredentialByEmail(String email);
+    Optional<AccountRecord> findById(long id);
 }
