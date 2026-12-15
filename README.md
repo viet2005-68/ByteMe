@@ -148,7 +148,15 @@ bash scripts/issue-local-tokens.sh
 | **UC15** | DELETE | `/api/orders/{orderId}` | CUSTOMER | Khách hủy đơn hàng của mình (khi ở PENDING) |
 | **UC16** | POST | `/api/orders/{orderId}/confirm` | EMPLOYEE | Tiếp nhận và xác nhận đơn hàng |
 | **UC17** | PUT | `/api/orders/{orderId}/status` | EMPLOYEE | Cập nhật trạng thái đơn (chế biến, giao hàng, hoàn thành, hủy) |
-| **UC18** | GET | `/api/orders?status=&orderType=&page=&size=` | EMPLOYEE | Tra cứu danh sách đơn hàng cần xử lý có phân trang |
+| **UC18** | GET | `/api/orders?status=&orderType=&page=&size=` | CUSTOMER / EMPLOYEE | Tra cứu lịch sử cá nhân hoặc hàng đợi của nhân viên |
+
+Khách hàng có thể gọi `GET /api/orders?view=history&page=0&size=10` để xem
+lịch sử cá nhân. Mỗi dòng gồm `id`, `orderType`, `status`, `createdAt`, `updatedAt`
+và `totalAmount` theo giá tại thời điểm đặt. Có thể lọc theo `status` và `orderType`.
+Máy chủ lấy thêm một dòng để xác định `hasNext` và chỉ trả tối đa `size` dòng.
+Nếu `hasNext` là `true`, gọi trang kế tiếp với cùng bộ lọc và kích thước trang.
+Khi cần tổng số đơn `totalElements` hoặc danh sách món, dùng `view=full`.
+Nhân viên gọi `view=history` sẽ nhận HTTP 403.
 
 Nhân viên có thể gọi `GET /api/orders?status=PENDING&page=0&size=10&view=summary`
 để xem hàng đợi. Mỗi đơn chỉ gồm `id`, `orderType`, `status`, `tableNumber`,

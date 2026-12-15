@@ -6,7 +6,6 @@ import org.example.common.BusinessException;
 import org.example.common.CurrentUser;
 import org.example.dto.CreateOrderRequest;
 import org.example.dto.OrderDto;
-import org.example.dto.OrderPage;
 import org.example.dto.StatusRequest;
 import org.example.entity.OrderStatus;
 import org.example.entity.OrderType;
@@ -56,19 +55,24 @@ public class OrderController {
     }
 
     @GetMapping
-    public ResponseEntity<OrderPage<?>> list(@AuthenticationPrincipal AuthenticatedUser user,
+    public ResponseEntity<?> list(@AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(required = false) OrderStatus status, @RequestParam(required = false) OrderType orderType,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "full") String view) {
         long userId = CurrentUser.id(user);
-        OrderPage<?> result = switch (view) {
+        var result = switch (view) {
             case "full" -> orderService.list(userId, user.role(), status, orderType, page, size);
+            case "history" -> {
+                if (user.role() != Role.CUSTOMER)
+                    throw BusinessException.forbidden("FORBIDDEN", "Chỉ khách hàng được xem lịch sử cá nhân.");
+                yield orderService.customerHistory(userId, status, orderType, page, size);
+            }
             case "summary" -> {
                 if (user.role() != Role.EMPLOYEE)
                     throw BusinessException.forbidden("FORBIDDEN", "Chỉ nhân viên được xem danh sách tóm tắt.");
                 yield orderService.listEmployeeSummaries(status, orderType, page, size);
             }
-            default -> throw BusinessException.invalid("VALIDATION_ERROR", "view phải là full hoặc summary.");
+            default -> throw BusinessException.invalid("VALIDATION_ERROR", "view phải là full, history hoặc summary.");
         };
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }

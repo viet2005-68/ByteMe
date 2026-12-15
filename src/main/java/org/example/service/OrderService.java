@@ -5,6 +5,7 @@ import org.example.common.BusinessException;
 import org.example.dto.FoodDto;
 import org.example.dto.CreateOrderRequest;
 import org.example.dto.OrderDto;
+import org.example.dto.OrderHistorySlice;
 import org.example.dto.OrderItemDto;
 import org.example.dto.OrderPage;
 import org.example.dto.OrderReadHeader;
@@ -186,6 +187,12 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
+    public OrderHistorySlice customerHistory(long userId, OrderStatus status, OrderType type, int page, int size) {
+        validatePage(page, size);
+        return orderReads.customerHistory(userId, status, type, page, size);
+    }
+
+    @Transactional(readOnly = true)
     public OrderPage<OrderSummary> listEmployeeSummaries(OrderStatus status, OrderType type, int page, int size) {
         validatePage(page, size);
         var content = orders.findEmployeeSummaries(employeeStatuses(status), type, page, size);
@@ -223,7 +230,7 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public OrderDto get(long userId, Role role, long orderId) {
-        Order order = orders.findById(orderId).orElseThrow(OrderService::orderNotFound);
+        Order order = orders.findWithItemsById(orderId).orElseThrow(OrderService::orderNotFound);
         if (role == Role.CUSTOMER) requireOwner(order, userId);
         return OrderDto.fromEntity(order);
     }

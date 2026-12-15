@@ -31,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.example.dto.AddToCartRequest;
 import org.example.dto.FoodRequest;
 import org.example.dto.OrderDto;
+import org.example.dto.OrderHistoryEntry;
 import org.example.dto.OrderPage;
 import org.example.dto.OrderSummary;
 import org.example.dto.UpdateCartItemRequest;
@@ -233,6 +234,55 @@ class OrderIntegrationTest {
             ReflectionTestUtils.setField(service, "cqrsEnabled", false);
             stats.setStatisticsEnabled(false);
         }
+    }
+
+    @Test void historyUsesOneStatementAndKeepsCustomerScopeAndPageBoundaries() {
+        db.update("UPDATE orders SET created_at = '2026-10-01 03:01:00' WHERE id IN (1001, 1002, 1004)");
+        db.update("UPDATE foods SET price = 12345 WHERE id = 1");
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            stats.clear();
+            var first = service.customerHistory(CUSTOMER, null, null, 0, 2);
+            assertEquals(1, stats.getPrepareStatementCount());
+            assertEquals(0, stats.getEntityLoadCount());
+            assertEquals(0, stats.getCollectionLoadCount());
+            assertTrue(first.hasNext());
+            assertEquals(List.of(1004L, 1001L), first.content().stream().map(OrderHistoryEntry::id).toList());
+            assertEquals(0, new BigDecimal("180000.00").compareTo(first.content().getLast().totalAmount()));
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+        var last = service.customerHistory(CUSTOMER, null, null, 1, 2);
+        assertFalse(last.hasNext());
+        assertEquals(List.of(1007L), last.content().stream().map(OrderHistoryEntry::id).toList());
+        var empty = service.customerHistory(CUSTOMER, null, null, 2, 2);
+        assertTrue(empty.content().isEmpty());
+        assertFalse(empty.hasNext());
+        var filtered = service.customerHistory(CUSTOMER, OrderStatus.PENDING, OrderType.DELIVERY, 0, 1);
+        assertFalse(filtered.hasNext());
+        assertEquals(1001L, filtered.content().getFirst().id());
+        assertTrue(service.customerHistory(CUSTOMER, null, OrderType.DINE_IN, 0, 2).content().isEmpty());
+        assertCode("VALIDATION_ERROR", () -> service.customerHistory(CUSTOMER, null, null, -1, 10));
+        assertCode("VALIDATION_ERROR", () -> service.customerHistory(CUSTOMER, null, null, 0, 101));
+        assertCode("VALIDATION_ERROR", () -> service.customerHistory(CUSTOMER, null, null, Integer.MAX_VALUE, 2));
+    }
+
+    @Test void detailFetchesSnapshotInOneStatementAndPreservesAccessChecks() {
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            stats.clear();
+            var order = service.get(CUSTOMER, Role.CUSTOMER, 1001);
+            assertEquals(1, stats.getPrepareStatementCount());
+            assertEquals(List.of(1L, 5L), order.items().stream().map(item -> item.foodId()).toList());
+            assertEquals(0, new BigDecimal("180000.00").compareTo(order.totalAmount()));
+            assertEquals(order, service.get(EMPLOYEE, Role.EMPLOYEE, 1001));
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+        assertCode("FORBIDDEN", () -> service.get(5L, Role.CUSTOMER, 1001));
+        assertCode("ORDER_NOT_FOUND", () -> service.get(CUSTOMER, Role.CUSTOMER, 9999));
     }
 
     @Test void employeeSummaryMatchesFullPagesWithoutLoadingEntitiesOrItems() {

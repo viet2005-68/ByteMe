@@ -1,5 +1,6 @@
 package org.example;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,8 @@ import org.example.common.BusinessException;
 import org.example.config.SecurityConfiguration;
 import org.example.controller.OrderController;
 import org.example.dto.OrderDto;
+import org.example.dto.OrderHistoryEntry;
+import org.example.dto.OrderHistorySlice;
 import org.example.dto.OrderPage;
 import org.example.dto.OrderSummary;
 import org.example.entity.*;
@@ -160,6 +163,31 @@ class OrderWebTest {
         http.perform(get("/api/orders/1001").header("Authorization", "Bearer customer"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.orderType").value("DELIVERY"))
                 .andExpect(jsonPath("$.recipientName").value("Khách"));
+    }
+
+    @Test void customerHistoryReturnsASliceWithoutItemsOrPersonalData() throws Exception {
+        var time = Instant.parse("2026-10-08T01:58:00Z");
+        var row = new OrderHistoryEntry(1001L, OrderType.DELIVERY, OrderStatus.PENDING,
+                time, time, new BigDecimal("180000.00"));
+        when(service.customerHistory(4L, OrderStatus.PENDING, OrderType.DELIVERY, 1, 5))
+                .thenReturn(new OrderHistorySlice(List.of(row), 1, 5, true));
+        http.perform(get("/api/orders?view=history&status=PENDING&orderType=DELIVERY&page=1&size=5")
+                        .header("Authorization", "Bearer customer"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.hasNext").value(true))
+                .andExpect(jsonPath("$.totalElements").doesNotExist())
+                .andExpect(jsonPath("$.content[0].length()").value(6))
+                .andExpect(jsonPath("$.content[0].id").value(1001))
+                .andExpect(jsonPath("$.content[0].totalAmount").value(180000.0))
+                .andExpect(jsonPath("$.content[0].items").doesNotExist())
+                .andExpect(jsonPath("$.content[0].shippingAddress").doesNotExist());
+    }
+
+    @Test void employeeCannotReadCustomerHistoryView() throws Exception {
+        http.perform(get("/api/orders?view=history").header("Authorization", "Bearer employee"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        verifyNoInteractions(service);
     }
 
     @Test void employeeSummaryKeepsPaginationAndOmitsOrderDetails() throws Exception {

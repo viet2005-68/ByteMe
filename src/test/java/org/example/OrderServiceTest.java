@@ -47,6 +47,7 @@ class OrderServiceTest {
         service = new OrderService(orders, mock(org.example.repository.CheckoutBatchRepository.class), itemWrites, mock(OrderReadRepository.class), carts, foods,
                 mock(OrderEventPublisher.class), Clock.fixed(NOW, ZoneOffset.UTC));
         when(orders.cancelIf(anyLong(), any(), any(), any(), anySet())).thenReturn(1);
+        when(orders.findWithItemsById(anyLong())).thenAnswer(call -> orders.findByIdForUpdate(call.getArgument(0)));
         when(orders.findById(anyLong())).thenAnswer(call -> orders.findByIdForUpdate(call.getArgument(0)));
     }
 

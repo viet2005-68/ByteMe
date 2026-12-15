@@ -19,6 +19,9 @@ import java.util.List;
 import java.util.Set;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
+    @Query("select o from Order o left join fetch o.items where o.id = :id")
+    Optional<Order> findWithItemsById(Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(Long id);
