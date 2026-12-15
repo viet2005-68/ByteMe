@@ -18,10 +18,10 @@ dùng để mô tả hiện trạng của lần chạy cũ.
 Các instance dùng chung Redis cho danh sách theo danh mục và chi tiết
 theo mã món. Cache miss tải từ MySQL và lưu kết quả trong 3 giây. Redis
 lưu JSON theo kiểu DTO và dùng prefix riêng cho thực đơn ByteMe. Khi
-Admin thay đổi món, listener sau commit xóa chi tiết liên quan và toàn bộ
-cache danh sách vì danh mục hoặc trạng thái bán có thể đổi. Redis quét
-các khóa của cache danh sách theo từng nhóm để xóa. Rollback giữ cache
-đã có. Nếu Redis gặp lỗi, backend ghi cảnh báo và phục vụ thực đơn từ
+admin thay đổi món, listener sau commit xóa chi tiết món, danh sách `all`
+và danh sách của danh mục cũ và mới. Với các danh sách phân trang, Redis
+quét theo mẫu khóa từng danh mục bị ảnh hưởng để xóa mọi trang tương ứng.
+Rollback giữ cache đã có. Nếu Redis gặp lỗi, backend ghi cảnh báo và phục vụ thực đơn từ
 MySQL. Checkout xác thực tồn kho trực tiếp từ MySQL.
 
 Các số tải Studio đã lưu trước khi chuyển sang Redis dùng Caffeine trên

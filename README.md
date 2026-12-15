@@ -150,6 +150,14 @@ bash scripts/issue-local-tokens.sh
 | **UC17** | PUT | `/api/orders/{orderId}/status` | EMPLOYEE | Cập nhật trạng thái đơn (chế biến, giao hàng, hoàn thành, hủy) |
 | **UC18** | GET | `/api/orders?status=&orderType=&page=&size=` | EMPLOYEE | Tra cứu danh sách đơn hàng cần xử lý có phân trang |
 
+`GET /api/foods`, `GET /api/foods/search`, `GET /api/flash-sales` và
+`GET /api/reports/sales/daily` hỗ trợ `page` và `size`. Ví dụ,
+`GET /api/foods?categoryId=2&page=0&size=20` trả tối đa 20 món trong danh mục 2.
+Khi gửi một trong hai tham số, giá trị mặc định của tham số còn lại là `page=0`
+hoặc `size=20`. `size` từ 1 đến 100. Body là mảng JSON và header `X-Total-Count`
+chứa tổng số bản ghi khớp bộ lọc, kể cả khi trang trả về mảng rỗng. Bỏ cả hai
+tham số để lấy toàn bộ kết quả như trước.
+
 ---
 
 ## 5. Quy trình Đặt hàng & Vòng đời đơn

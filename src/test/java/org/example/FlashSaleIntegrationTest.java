@@ -2,6 +2,7 @@ package org.example;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.example.dto.FlashSaleSpec;
 import org.example.entity.OrderStatus;
 import org.example.service.FlashSaleService;
 import org.example.service.OrderService;
@@ -31,6 +32,7 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -116,6 +118,20 @@ class FlashSaleIntegrationTest {
                     .execute(Objects.requireNonNull(db.getDataSource()));
             db.update("UPDATE foods SET stock_quantity = 50 WHERE id = ?", FOOD_ID);
         });
+    }
+
+    @Test
+    void flashSalePaginationKeepsActiveTotalAndEndingOrder() throws Exception {
+        Instant now = Instant.now();
+        var price = new BigDecimal("49000");
+        var later = sales.create(new FlashSaleSpec(FOOD_ID, price, 10, now.minusSeconds(60), now.plusSeconds(600)));
+        sales.create(new FlashSaleSpec(FOOD_ID, price, 10, now.minusSeconds(60), now.plusSeconds(300)));
+        sales.create(new FlashSaleSpec(FOOD_ID, price, 10, now.plusSeconds(300), now.plusSeconds(600)));
+
+        mvc.perform(get("/api/flash-sales?page=1&size=1"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Total-Count", "2"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(later.id().toString()));
     }
 
     @Test
@@ -295,6 +311,11 @@ class FlashSaleIntegrationTest {
                 .andExpect(jsonPath("$[0].completedOrderValue").value(152000.0))
                 .andExpect(jsonPath("$[1].date").value("2026-09-27"))
                 .andExpect(jsonPath("$[1].completedOrderValue").value(110000.0));
+        mvc.perform(get("/api/reports/sales/daily?from=2026-09-26&to=2026-09-30&page=1&size=1")
+                        .header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(header().string("X-Total-Count", "2"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].date").value("2026-09-27"));
         mvc.perform(get("/api/reports/sales/daily?from=2026-09-26&to=2026-09-30").header("Authorization", buyer))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/reports/sales/daily?from=2027-01-01&to=2026-01-01").header("Authorization", admin))

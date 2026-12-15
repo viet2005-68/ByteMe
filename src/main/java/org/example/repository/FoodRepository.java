@@ -1,8 +1,13 @@
 package org.example.repository;
 
 import jakarta.persistence.LockModeType;
+import org.example.common.PageQuery;
 import org.example.dto.FoodDto;
+import org.example.dto.PageResult;
 import org.example.entity.Food;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -17,7 +22,15 @@ public interface FoodRepository extends JpaRepository<Food, Long> {
             select f from Food f
             where f.status = 'ACTIVE' and (:categoryId is null or f.categoryId = :categoryId)
             order by f.id""")
-    List<Food> findActive(Long categoryId);
+    Page<Food> findActive(Long categoryId, Pageable pageable);
+
+    default List<Food> findActive(Long categoryId) {
+        return findActive(categoryId, Pageable.unpaged()).getContent();
+    }
+
+    default PageResult<Food> findActive(Long categoryId, PageQuery pagination) {
+        return toResult(findActive(categoryId, PageRequest.of(pagination.page(), pagination.size())));
+    }
 
     @Query("""
             select f from Food f
@@ -25,7 +38,19 @@ public interface FoodRepository extends JpaRepository<Food, Long> {
               and (lower(f.name) like lower(concat('%', :keyword, '%')) escape '!'
                    or lower(f.description) like lower(concat('%', :keyword, '%')) escape '!')
             order by f.id""")
-    List<Food> searchActive(String keyword, Long categoryId);
+    Page<Food> searchActive(String keyword, Long categoryId, Pageable pageable);
+
+    default List<Food> searchActive(String keyword, Long categoryId) {
+        return searchActive(keyword, categoryId, Pageable.unpaged()).getContent();
+    }
+
+    default PageResult<Food> searchActive(String keyword, Long categoryId, PageQuery pagination) {
+        return toResult(searchActive(keyword, categoryId, PageRequest.of(pagination.page(), pagination.size())));
+    }
+
+    private static PageResult<Food> toResult(Page<Food> page) {
+        return new PageResult<>(page.getContent(), page.getTotalElements());
+    }
 
     boolean existsByName(String name);
     boolean existsByNameAndIdNot(String name, Long id);

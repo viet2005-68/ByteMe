@@ -2,6 +2,7 @@ package org.example.controller;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.example.common.PageQuery;
 import org.example.dto.FoodDto;
 import org.example.dto.FoodRequest;
 import org.example.service.FoodService;
@@ -19,8 +20,10 @@ public class FoodController {
     private final FoodService foodService;
 
     @GetMapping
-    public ResponseEntity<List<FoodDto>> getFoods(@RequestParam(required = false) Long categoryId) {
-        return ResponseEntity.ok(foodService.getActiveFoods(categoryId));
+    public ResponseEntity<List<FoodDto>> getFoods(@RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
+        if (page == null && size == null) return ResponseEntity.ok(foodService.getActiveFoods(categoryId));
+        return PageResponse.withTotal(ResponseEntity.ok(), foodService.getActiveFoods(categoryId, PageQuery.from(page, size)));
     }
 
     @GetMapping("/{id}")
@@ -31,8 +34,10 @@ public class FoodController {
     @GetMapping("/search")
     public ResponseEntity<List<FoodDto>> searchFoods(
             @RequestParam String q,
-            @RequestParam(required = false) Long categoryId) {
-        return ResponseEntity.ok(foodService.searchFoods(q, categoryId));
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
+        if (page == null && size == null) return ResponseEntity.ok(foodService.searchFoods(q, categoryId));
+        return PageResponse.withTotal(ResponseEntity.ok(), foodService.searchFoods(q, categoryId, PageQuery.from(page, size)));
     }
 
     @PostMapping

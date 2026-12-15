@@ -134,12 +134,15 @@ paths:
       operationId: listActiveFoods
       summary: Xem danh sách món đang bán
       description: >-
-        Chỉ trả ACTIVE, kể cả món có tồn kho 0; sắp xếp id tăng dần, không phân
-        trang. categoryId không tồn tại trả 404 CATEGORY_NOT_FOUND; danh mục hợp
-        lệ nhưng chưa có món ACTIVE trả 200 với mảng rỗng.
+        Chỉ trả ACTIVE, kể cả món có tồn kho 0; sắp xếp id tăng dần.
+        Gửi page hoặc size để phân trang; bỏ cả hai để lấy toàn bộ danh sách.
+        categoryId không tồn tại trả 404 CATEGORY_NOT_FOUND. Danh mục chưa có
+        món ACTIVE hoặc trang vượt số kết quả trả 200 với mảng rỗng.
       security: []
       parameters:
         - $ref: '#/components/parameters/CategoryIdQuery'
+        - $ref: '#/components/parameters/PaginationPage'
+        - $ref: '#/components/parameters/PaginationSize'
       responses:
         '200':
           $ref: '#/components/responses/FoodList'
@@ -189,9 +192,10 @@ paths:
       description: >-
         Tìm chuỗi con trong tên hoặc mô tả, không phân biệt hoa thường; q được trim.
         Các ký tự %, _ và ! được escape, không là wildcard do client chỉ định.
-        Chỉ trả ACTIVE, kể cả tồn kho 0; id tăng dần, không phân trang. Kiểm tra q
-        trước categoryId; q sai trả 400 VALIDATION_ERROR, danh mục không tồn tại
-        trả 404 CATEGORY_NOT_FOUND, không có kết quả trả 200 với mảng rỗng.
+        Chỉ trả ACTIVE, kể cả tồn kho 0; id tăng dần. Gửi page hoặc size để phân
+        trang; bỏ cả hai để lấy mọi kết quả. Kiểm tra q trước categoryId; q sai trả
+        400 VALIDATION_ERROR, danh mục không tồn tại trả 404 CATEGORY_NOT_FOUND.
+        Không có kết quả hoặc trang vượt số kết quả trả 200 với mảng rỗng.
       security: []
       parameters:
         - name: q
@@ -202,6 +206,8 @@ paths:
             type: string
             minLength: 1
         - $ref: '#/components/parameters/CategoryIdQuery'
+        - $ref: '#/components/parameters/PaginationPage'
+        - $ref: '#/components/parameters/PaginationSize'
       responses:
         '200':
           $ref: '#/components/responses/FoodList'
@@ -426,17 +432,28 @@ paths:
       tags: [Flash Sale]
       operationId: listActiveFlashSales
       summary: Xem các đợt flash sale đang mở
-      description: Số suất còn lại là số tại thời điểm đọc. Kết quả mua được xác định khi worker xử lý.
+      description: >-
+        Số suất còn lại là số tại thời điểm đọc. Kết quả mua được xác định khi
+        worker xử lý. Sắp xếp theo thời điểm kết thúc rồi theo id. Gửi page hoặc
+        size để phân trang; bỏ cả hai để lấy toàn bộ danh sách.
       security: []
+      parameters:
+        - $ref: '#/components/parameters/PaginationPage'
+        - $ref: '#/components/parameters/PaginationSize'
       responses:
         '200':
           description: Các đợt sale trong khung giờ của món đang kinh doanh.
+          headers:
+            X-Total-Count:
+              $ref: '#/components/headers/PaginationTotal'
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/FlashSale'
+        '400':
+          $ref: '#/components/responses/BadRequest'
     post:
       tags: [Flash Sale]
       operationId: createFlashSale
@@ -634,6 +651,7 @@ paths:
         Chỉ ADMIN. Hai ngày đều được tính, tối đa 366 ngày theo UTC. Kết quả chỉ gồm
         các ngày có đơn hoàn tất, theo thứ tự tăng dần. Giá trị là tổng giá snapshot
         tại lúc đặt, bằng VND. Worker có thể cập nhật báo cáo sau khi đơn hoàn tất.
+        Gửi page hoặc size để phân trang; bỏ cả hai để lấy toàn bộ kết quả theo ngày.
       security:
         - bearerAuth: []
       parameters:
@@ -649,9 +667,14 @@ paths:
           schema:
             type: string
             format: date
+        - $ref: '#/components/parameters/PaginationPage'
+        - $ref: '#/components/parameters/PaginationSize'
       responses:
         '200':
           description: Báo cáo theo ngày.
+          headers:
+            X-Total-Count:
+              $ref: '#/components/headers/PaginationTotal'
           content:
             application/json:
               schema:
@@ -952,6 +975,23 @@ components:
         kế thừa role hoặc tra lại trạng thái tài khoản ở mỗi request. Cart/Order
         kiểm tra thêm sub là int64 > 0. JWT hết hạn hoặc sai trả 401 UNAUTHENTICATED.
   parameters:
+    PaginationPage:
+      name: page
+      in: query
+      description: Chỉ số trang từ 0. Khi có size mà thiếu page, dùng trang 0.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+    PaginationSize:
+      name: size
+      in: query
+      description: Số phần tử mỗi trang. Khi có page mà thiếu size, dùng 20 phần tử.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
     CategoryIdQuery:
       name: categoryId
       in: query
@@ -1020,6 +1060,9 @@ components:
             $ref: '#/components/schemas/TokenResponse'
     FoodList:
       description: Danh sách món ACTIVE; có thể rỗng.
+      headers:
+        X-Total-Count:
+          $ref: '#/components/headers/PaginationTotal'
       content:
         application/json:
           schema:
@@ -1144,6 +1187,12 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
   headers:
+    PaginationTotal:
+      description: Tổng số bản ghi khớp bộ lọc trước khi phân trang. Chỉ có khi gửi page hoặc size.
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
     NoStore:
       description: Không cache response nhạy cảm.
       schema:

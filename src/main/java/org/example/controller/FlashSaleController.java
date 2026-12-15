@@ -3,6 +3,7 @@ package org.example.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.common.CurrentUser;
+import org.example.common.PageQuery;
 import org.example.dto.CreateOrderRequest;
 import org.example.dto.FlashSaleDto;
 import org.example.dto.FlashSaleOrderResult;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
@@ -36,8 +38,11 @@ public class FlashSaleController {
     private final FlashSaleService sales;
 
     @GetMapping("/flash-sales")
-    public ResponseEntity<List<FlashSaleDto>> active() {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(sales.active());
+    public ResponseEntity<List<FlashSaleDto>> active(@RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        var response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
+        if (page == null && size == null) return response.body(sales.active());
+        return PageResponse.withTotal(response, sales.active(PageQuery.from(page, size)));
     }
 
     @PostMapping("/flash-sales")
