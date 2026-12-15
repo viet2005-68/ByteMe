@@ -27,9 +27,9 @@ Nhánh: `phase2/auth-resilience`. Kết quả thô: `kaggle/results/phase2-auth-
 
 ### A — Bulkhead cho BCrypt
 
-`HashingBulkhead` (Semaphore công bằng) bọc mọi phép băm qua `BulkheadPasswordHasher`, áp dụng cho cả login và đăng ký:
+`HashingBulkhead` bọc mọi phép băm qua `BulkheadPasswordHasher`, áp dụng cho cả login và đăng ký. Semaphore công bằng giới hạn số request được vào và thời gian chờ; phép băm chạy trên pool platform thread riêng (`bcrypt-N`), xem mục "Cập nhật: bulkhead thread pool" bên dưới.
 
-- `auth.login.hash-concurrency` (env `AUTH_LOGIN_HASH_CONCURRENCY`): số phép băm song song. Mặc định `0` = nửa số vCPU, tối thiểu 1 (Kaggle 4 vCPU → 2).
+- `auth.login.hash-concurrency` (env `AUTH_LOGIN_HASH_CONCURRENCY`): số phép băm song song, cũng là số luồng băm. Mặc định `0` = số vCPU, tối thiểu 1 (Kaggle 4 vCPU → 4).
 - `auth.login.hash-queue` (`AUTH_LOGIN_HASH_QUEUE`): số request được chờ. Mặc định `-1` = 16 × số permit.
 - `auth.login.hash-max-wait` (`AUTH_LOGIN_HASH_MAX_WAIT`): thời gian chờ tối đa, mặc định `1s`.
 
@@ -59,15 +59,51 @@ Virtual thread không giới hạn số luồng xử lý, nên giới hạn đ�
 
 `compose.scale.yaml` chạy 2 replica backend sau Nginx. JWT đã stateless; chỉ bộ đếm login cần dùng chung nên `LoginRateLimiter` tách phần lưu trữ ra `LoginRateLimiter.Store`, có hai bản: `InMemoryLoginStore` (mặc định) và `RedisLoginStore` (script Lua `INCR` + `EXPIRE` nguyên tử, bật bằng `AUTH_LOGIN_STORE=redis`). Nginx ghi đè `X-Forwarded-For` bằng IP thật của client; backend bật `server.forward-headers-strategy=native` để Tomcat chỉ tin header này khi request đến từ proxy nội bộ.
 
+## Cập nhật: bulkhead thread pool
+
+**Vấn đề.** Bản đầu chạy BCrypt ngay trên virtual thread của request, Semaphore chỉ đếm số phép băm. JVM có một carrier thread mỗi vCPU (4 trên Kaggle). Virtual thread chỉ nhả carrier khi chờ I/O hoặc khóa; BCrypt tính liên tục khoảng 70 ms nên chiếm trọn carrier. Hệ quả:
+
+- 2 permit: một nửa carrier bận băm. Bão login 2.000 tài khoản lạnh (L2 của thí nghiệm A) bị từ chối nhiều (`503 LOGIN_BUSY` khoảng 5–10 %).
+- Tăng lên 4 permit thì L2 hết lỗi, nhưng cả 4 carrier có thể cùng bận băm. Kẻ dò mật khẩu làm browse đứng hình.
+
+**Thay đổi.** Phép băm được giao cho `concurrency` platform thread riêng; virtual thread của request chờ `Future` (nhả carrier). CPU được hệ điều hành chia theo lát thời gian giữa luồng băm, carrier và MySQL. Mặc định `hash-concurrency` tăng từ nửa số vCPU lên bằng số vCPU.
+
+**Số đo local** (một lần chạy mỗi cấu hình; MySQL, Redis, backend ghim 4 CPU; máy tạo tải ở CPU khác).
+
+Dò mật khẩu: 100 luồng sai mật khẩu trên nhiều tài khoản, cùng 100 luồng duyệt thực đơn, 60 s. Không tấn công: browse P95 118 ms, 1.349 request/s.
+
+| Cấu hình | Browse P95 | Browse P99 | Browse request/s |
+| --- | --- | --- | --- |
+| Virtual thread, 2 permit (bản cũ) | 607 ms | 1.171 ms | 420 |
+| Virtual thread, 3 permit | 2.065 ms | 22.724 ms | 121 |
+| Virtual thread, 4 permit | 8.975 ms | 12.262 ms | 26 |
+| **Thread pool, 4 permit (mặc định mới)** | **522 ms** | 1.732 ms | 404 |
+
+L2: ramp 0 → 500 VU, 180 s, mỗi vòng đăng nhập bằng mật khẩu với 1 trong 2.000 tài khoản, cache lạnh.
+
+| Cấu hình | Lỗi (`503 LOGIN_BUSY`) | P95 toàn bộ | Browse P95 trong 60 s đầu | Request thành công/s |
+| --- | --- | --- | --- | --- |
+| Virtual thread, 2 permit (bản cũ) | 9,99 % | 798 ms | 196 ms | 640 |
+| Thread pool, 2 permit | 12,88 % | 446 ms | 139 ms | 903 |
+| Thread pool, 3 permit | 9,14 % | 803 ms | 94 ms | 721 |
+| **Thread pool, 4 permit (mặc định mới)** | **5,18 %** | 1.006 ms | **64 ms** | 740 |
+
+Đánh đổi:
+
+- Khi máy bận, luồng băm phải chia CPU với carrier và MySQL nên số phép băm mỗi giây thấp hơn: lúc bị dò mật khẩu, 4 luồng băm chỉ xong khoảng 7 phép/s, bản cũ 2 permit xong 11 phép/s. Browse request/s gần như không đổi (404 so với 420), P95 tốt hơn, P99 xấu hơn (1.732 so với 1.171 ms). Chưa đo được CPU dư đi đâu.
+- P95 toàn bộ của L2 tăng vì request login chờ trong hàng lâu hơn. Browse trong giai đoạn cache lạnh nhanh hơn 3 lần.
+- L2 vẫn không về 0 % lỗi. 2.000 phép băm × 70 ms trên 4 vCPU dùng chung với MySQL và browse là giới hạn phần cứng. Client thật dùng refresh token (ADR-09) nên không đăng nhập lại liên tục.
+
+Mỗi cấu hình chỉ chạy một lần. Hai lần chạy L2 bản cũ trên jar `ad7a778` cho lỗi 4,43 % và 5,33 %, còn trên jar master hiện tại là 9,99 %, nên chỉ nên so các dòng trong cùng một bảng. Cần đo lại trên Kaggle.
+
 ## Phương án đã loại
 
 | Phương án | Lý do loại |
 | --- | --- |
 | Giảm BCrypt cost xuống 8 | Nhanh hơn khoảng 4 lần nhưng giảm 4 lần chi phí brute-force offline nếu lộ bảng `users`. Đề bài yêu cầu giữ cost 10. |
-| Bulkhead bằng thread pool riêng (`ExecutorService` cố định) | Phải chuyển công việc sang luồng khác và chờ `Future`; Semaphore đạt cùng giới hạn mà vẫn chạy trên virtual thread của request. |
 | Resilience4j Bulkhead/RateLimiter | Thêm một thư viện và cấu hình cho hai lớp vài chục dòng; không cần các tính năng khác (circuit breaker, retry). |
 | Caffeine cho rate limiter | Caffeine không có thao tác "đếm có điều kiện rồi trả kết quả" nguyên tử gọn hơn `ConcurrentHashMap.compute`; TTL theo cửa sổ cố định của từng key vẫn phải tự quản lý. |
-| `hash-concurrency` = số vCPU | Trên Kaggle MySQL và k6 chạy chung 4 vCPU; để BCrypt chiếm hết 4 vCPU thì browse vẫn bị kéo chậm. Giá trị cấu hình được để Người 1 quét 1–4 khi đo. |
+| Giữ phép băm trên virtual thread của request (bản đầu của ADR này) | Virtual thread không bị ngắt giữa chừng: phép băm giữ carrier tới khi xong. Với 4 permit trên 4 vCPU, browse P95 lên 9 s khi bị dò mật khẩu. Xem mục "Cập nhật". |
 | Tắt hẳn Swagger ở mọi profile | Swagger vẫn hữu ích khi phát triển; chỉ tắt ở `prod`, còn lại bảo vệ bằng CSP. |
 
 ## Cách đo

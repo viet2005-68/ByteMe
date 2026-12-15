@@ -270,7 +270,7 @@ Sửa 5 lỗi đồng thời ghi trong `docs/architecture-single-restaurant.md`:
 
 Mục tiêu: bão login không kéo chậm luồng đọc; quá tải thì trả lỗi nhanh thay vì treo; xử lý SEC-01, SEC-02, SEC-05.
 
-- **Bulkhead BCrypt** (`platform/security/HashingBulkhead.java`): tối đa nửa số vCPU phép băm chạy song song; hàng đợi đầy thì trả `503 LOGIN_BUSY` + `Retry-After`. Cấu hình bằng `AUTH_LOGIN_HASH_CONCURRENCY`, `AUTH_LOGIN_HASH_QUEUE`, `AUTH_LOGIN_HASH_MAX_WAIT`. BCrypt giữ cost 10.
+- **Bulkhead BCrypt** (`platform/security/HashingBulkhead.java`): phép băm chạy trên pool platform thread riêng, tối đa bằng số vCPU, để luồng đọc thực đơn vẫn có CPU; hàng đợi đầy thì trả `503 LOGIN_BUSY` + `Retry-After`. Cấu hình bằng `AUTH_LOGIN_HASH_CONCURRENCY`, `AUTH_LOGIN_HASH_QUEUE`, `AUTH_LOGIN_HASH_MAX_WAIT`. BCrypt giữ cost 10.
 - **Rate limiter** (`InMemoryLoginStore`): `ConcurrentHashMap.compute` thay `synchronized` toàn cục.
 - **Timeout:** Hikari chờ kết nối 3 s, transaction 10 s, Tomcat `max-connections`/`accept-count`. Hết tài nguyên thì trả `503 SERVICE_UNAVAILABLE`.
 - **Bảo mật:** swagger-ui 5.36.0, header CSP trên mọi response, profile `prod` (`SPRING_PROFILES_ACTIVE=prod`) tắt Swagger, `/error` trả body lỗi chuẩn.
