@@ -30,7 +30,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.example.dto.AddToCartRequest;
 import org.example.dto.FoodRequest;
+import org.example.dto.OrderDto;
+import org.example.dto.OrderHistoryEntry;
 import org.example.dto.OrderPage;
+import org.example.dto.OrderSummary;
 import org.example.dto.UpdateCartItemRequest;
 import org.example.service.CartService;
 import org.example.service.FoodService;
@@ -233,6 +236,86 @@ class OrderIntegrationTest {
         }
     }
 
+    @Test void historyUsesOneStatementAndKeepsCustomerScopeAndPageBoundaries() {
+        db.update("UPDATE orders SET created_at = '2026-10-01 03:01:00' WHERE id IN (1001, 1002, 1004)");
+        db.update("UPDATE foods SET price = 12345 WHERE id = 1");
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            stats.clear();
+            var first = service.customerHistory(CUSTOMER, null, null, 0, 2);
+            assertEquals(1, stats.getPrepareStatementCount());
+            assertEquals(0, stats.getEntityLoadCount());
+            assertEquals(0, stats.getCollectionLoadCount());
+            assertTrue(first.hasNext());
+            assertEquals(List.of(1004L, 1001L), first.content().stream().map(OrderHistoryEntry::id).toList());
+            assertEquals(0, new BigDecimal("180000.00").compareTo(first.content().getLast().totalAmount()));
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+        var last = service.customerHistory(CUSTOMER, null, null, 1, 2);
+        assertFalse(last.hasNext());
+        assertEquals(List.of(1007L), last.content().stream().map(OrderHistoryEntry::id).toList());
+        var empty = service.customerHistory(CUSTOMER, null, null, 2, 2);
+        assertTrue(empty.content().isEmpty());
+        assertFalse(empty.hasNext());
+        var filtered = service.customerHistory(CUSTOMER, OrderStatus.PENDING, OrderType.DELIVERY, 0, 1);
+        assertFalse(filtered.hasNext());
+        assertEquals(1001L, filtered.content().getFirst().id());
+        assertTrue(service.customerHistory(CUSTOMER, null, OrderType.DINE_IN, 0, 2).content().isEmpty());
+        assertCode("VALIDATION_ERROR", () -> service.customerHistory(CUSTOMER, null, null, -1, 10));
+        assertCode("VALIDATION_ERROR", () -> service.customerHistory(CUSTOMER, null, null, 0, 101));
+        assertCode("VALIDATION_ERROR", () -> service.customerHistory(CUSTOMER, null, null, Integer.MAX_VALUE, 2));
+    }
+
+    @Test void detailFetchesSnapshotInOneStatementAndPreservesAccessChecks() {
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            stats.clear();
+            var order = service.get(CUSTOMER, Role.CUSTOMER, 1001);
+            assertEquals(1, stats.getPrepareStatementCount());
+            assertEquals(List.of(1L, 5L), order.items().stream().map(item -> item.foodId()).toList());
+            assertEquals(0, new BigDecimal("180000.00").compareTo(order.totalAmount()));
+            assertEquals(order, service.get(EMPLOYEE, Role.EMPLOYEE, 1001));
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+        assertCode("FORBIDDEN", () -> service.get(5L, Role.CUSTOMER, 1001));
+        assertCode("ORDER_NOT_FOUND", () -> service.get(CUSTOMER, Role.CUSTOMER, 9999));
+    }
+
+    @Test void employeeSummaryMatchesFullPagesWithoutLoadingEntitiesOrItems() {
+        db.update("UPDATE orders SET created_at = '2026-10-01 03:01:00' WHERE id IN (1001, 1002)");
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            stats.clear();
+            var active = service.listEmployeeSummaries(null, null, 0, 2);
+            assertEquals(2, stats.getPrepareStatementCount());
+            assertEquals(0, stats.getEntityLoadCount());
+            assertEquals(0, stats.getCollectionLoadCount());
+            assertEquals(5, active.totalElements());
+            assertEquals(List.of(1002L, 1001L), active.content().stream().map(OrderSummary::id).toList());
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+        assertSummaryMatchesFull(null, OrderType.DELIVERY, 1);
+        assertSummaryMatchesFull(OrderStatus.PENDING, null, 0);
+        assertSummaryMatchesFull(OrderStatus.COMPLETED, OrderType.DINE_IN, 0);
+        assertSummaryMatchesFull(null, null, 99);
+        assertCode("VALIDATION_ERROR", () -> service.listEmployeeSummaries(null, null, Integer.MAX_VALUE, 2));
+        assertCode("VALIDATION_ERROR", () -> service.listEmployeeSummaries(null, null, 0, 101));
+    }
+
+    private void assertSummaryMatchesFull(OrderStatus status, OrderType type, int page) {
+        var full = service.list(EMPLOYEE, Role.EMPLOYEE, status, type, page, 2);
+        var expected = full.content().stream().map(o -> new OrderSummary(o.id(), o.orderType(), o.status(),
+                o.tableNumber(), o.createdAt(), o.updatedAt())).toList();
+        assertEquals(new OrderPage<>(expected, page, 2, full.totalElements()),
+                service.listEmployeeSummaries(status, type, page, 2));
+    }
+
     @Test void employeeQueueCountsOnlyMatchingStatusesWithAndWithoutTypeFilter() {
         db.update("UPDATE orders SET status = 'LEGACY' WHERE id = 1005");
 
@@ -272,7 +355,7 @@ class OrderIntegrationTest {
         }
     }
 
-    private List<OrderPage> orderSamples() {
+    private List<OrderPage<OrderDto>> orderSamples() {
         return List.of(
                 service.list(EMPLOYEE, Role.EMPLOYEE, null, null, 0, 20),
                 service.list(CUSTOMER, Role.CUSTOMER, null, null, 0, 20),
@@ -299,6 +382,26 @@ class OrderIntegrationTest {
         assertEquals(order.items(), read.items());
         assertEquals(order.totalAmount(), read.totalAmount());
         assertEquals(order.createdAt(), read.createdAt());
+    }
+
+    @Test void bulkRowsMapToOriginalCustomersAndMatchPersistedDto() {
+        var commands = List.of(new OrderService.CheckoutCommand(5,service.validate(dineIn())),
+                new OrderService.CheckoutCommand(4,service.validate(dineIn())));
+        var result = service.createBatch(commands);
+        assertEquals(List.of(5L,4L),result.stream().map(OrderDto::userId).toList());
+        for (OrderDto dto : result) assertEquals(dto,service.get(dto.userId(),Role.CUSTOMER,dto.id()));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM cart_items",Integer.class));
+    }
+
+    @Test void invalidStockRestoresAllCartsAndRollsBackHeadersAndReservations() {
+        int originalStock = stock(1);
+        db.update("UPDATE foods SET stock_quantity=0 WHERE id=14");
+        var commands = List.of(new OrderService.CheckoutCommand(5,service.validate(dineIn())),
+                new OrderService.CheckoutCommand(4,service.validate(dineIn())));
+        assertThrows(BusinessException.class, () -> service.createBatch(commands));
+        assertEquals(originalStock,stock(1));
+        assertEquals(6,db.queryForObject("SELECT COUNT(*) FROM cart_items",Integer.class));
+        assertEquals(8,db.queryForObject("SELECT COUNT(*) FROM orders",Integer.class));
     }
 
     @Test void checkoutPersistsTenItemsAndSameTransactionReadsThemInCartOrder() {

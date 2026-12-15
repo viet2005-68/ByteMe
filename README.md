@@ -148,7 +148,22 @@ bash scripts/issue-local-tokens.sh
 | **UC15** | DELETE | `/api/orders/{orderId}` | CUSTOMER | Khách hủy đơn hàng của mình (khi ở PENDING) |
 | **UC16** | POST | `/api/orders/{orderId}/confirm` | EMPLOYEE | Tiếp nhận và xác nhận đơn hàng |
 | **UC17** | PUT | `/api/orders/{orderId}/status` | EMPLOYEE | Cập nhật trạng thái đơn (chế biến, giao hàng, hoàn thành, hủy) |
-| **UC18** | GET | `/api/orders?status=&orderType=&page=&size=` | EMPLOYEE | Tra cứu danh sách đơn hàng cần xử lý có phân trang |
+| **UC18** | GET | `/api/orders?status=&orderType=&page=&size=` | CUSTOMER / EMPLOYEE | Tra cứu lịch sử cá nhân hoặc hàng đợi của nhân viên |
+
+Khách hàng có thể gọi `GET /api/orders?view=history&page=0&size=10` để xem
+lịch sử cá nhân. Mỗi dòng gồm `id`, `orderType`, `status`, `createdAt`, `updatedAt`
+và `totalAmount` theo giá tại thời điểm đặt. Có thể lọc theo `status` và `orderType`.
+Máy chủ lấy thêm một dòng để xác định `hasNext` và chỉ trả tối đa `size` dòng.
+Nếu `hasNext` là `true`, gọi trang kế tiếp với cùng bộ lọc và kích thước trang.
+Khi cần tổng số đơn `totalElements` hoặc danh sách món, dùng `view=full`.
+Nhân viên gọi `view=history` sẽ nhận HTTP 403.
+
+Nhân viên có thể gọi `GET /api/orders?status=PENDING&page=0&size=10&view=summary`
+để xem hàng đợi. Mỗi đơn chỉ gồm `id`, `orderType`, `status`, `tableNumber`,
+`createdAt` và `updatedAt`. Bộ lọc, thứ tự và `totalElements` giống chế độ đầy đủ.
+Gọi `GET /api/orders/{orderId}` khi cần xem món và tổng tiền. Bỏ `view` hoặc
+dùng `view=full` để lấy danh sách đầy đủ như trước. Khách hàng gọi `view=summary`
+sẽ nhận HTTP 403.
 
 `GET /api/foods`, `GET /api/foods/search`, `GET /api/flash-sales` và
 `GET /api/reports/sales/daily` hỗ trợ `page` và `size`. Ví dụ,
@@ -307,6 +322,14 @@ Chi tiết: `docs/phase2/ADR-09-refresh-token.md`.
   ```
 - **Kiểm thử tải trên Kaggle CPU:** kịch bản k6 mới trong `kaggle/script/`, số liệu lưu `kaggle/results/phase2-<tên>/`.
 - **Login + browse song song:** `k6 run scripts/k6/login-browse.js` (cần nới `AUTH_LOGIN_EMAIL_LIMIT`, `AUTH_LOGIN_IP_LIMIT`).
+- **Hàng đợi nhân viên (R3)** dùng cùng tài khoản nhân viên cho mọi người dùng ảo.
+  Trên máy thử riêng, nạp dữ liệu R3 của thí nghiệm A và chạy backend với
+  `API_RATE_LIMIT_ENABLED=false` để đo truy vấn. Chạy lần lượt hai lệnh trên cùng dữ liệu.
+  Chỉ số `queue_body_bytes` đo số byte trung bình của phần thân phản hồi thành công.
+  ```sh
+  k6 run -e ORDER_VIEW=full kaggle/k6/staff-queue.js
+  k6 run -e ORDER_VIEW=summary kaggle/k6/staff-queue.js
+  ```
 
 ### 8.4 Flash Sale (Người 2)
 

@@ -15,6 +15,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -52,16 +53,21 @@ public class CheckoutCoordinator {
     private static final class Pending {
         private static final int QUEUED = 0, TAKEN = 1, ABANDONED = 2;
         final CheckoutCommand command;
+        final String key;
         final CompletableFuture<OrderDto> result = new CompletableFuture<>();
         final AtomicInteger state = new AtomicInteger(QUEUED);
 
-        Pending(CheckoutCommand command) { this.command = command; }
+        Pending(CheckoutCommand command, String key) {
+            this.command = command;
+            this.key = key;
+        }
 
         boolean take() { return state.compareAndSet(QUEUED, TAKEN); }
         boolean abandon() { return state.compareAndSet(QUEUED, ABANDONED); }
     }
 
     private final OrderService orders;
+    private final IdempotentCheckoutService keyed;
     private final boolean enabled;
     private final int workers;
     private final int maxBatch;
@@ -75,7 +81,7 @@ public class CheckoutCoordinator {
     private final LongAdder fallbacks = new LongAdder();
     private final LongAdder rejected = new LongAdder();
 
-    public CheckoutCoordinator(OrderService orders,
+    public CheckoutCoordinator(OrderService orders, IdempotentCheckoutService keyed,
             @Value("${byteme.orders.batching.enabled:true}") boolean enabled,
             @Value("${byteme.orders.batching.workers:4}") int workers,
             @Value("${byteme.orders.batching.max-batch:32}") int maxBatch,
@@ -84,6 +90,7 @@ public class CheckoutCoordinator {
         if (workers < 1 || maxBatch < 1 || maxQueue < 1 || maxQueueWait.isNegative())
             throw new IllegalArgumentException("Cấu hình đặt đơn theo lô không hợp lệ");
         this.orders = orders;
+        this.keyed = keyed;
         this.enabled = enabled;
         this.workers = workers;
         this.maxBatch = maxBatch;
@@ -118,7 +125,16 @@ public class CheckoutCoordinator {
     public OrderDto submit(long customerId, CreateOrderRequest request) {
         if (!enabled) return orders.create(customerId, request);
         // Lỗi dữ liệu đầu vào trả ngay, không chiếm chỗ trong hàng đợi.
-        Pending pending = new Pending(new CheckoutCommand(customerId, orders.validate(request)));
+        return enqueue(new Pending(new CheckoutCommand(customerId, orders.validate(request)), null));
+    }
+
+    public OrderDto submitKeyed(long customerId, String key, CreateOrderRequest request) {
+        if (!enabled) return keyed.create(customerId, key, request);
+        IdempotentCheckoutService.validateKey(key);
+        return enqueue(new Pending(new CheckoutCommand(customerId, orders.validate(request)), key));
+    }
+
+    private OrderDto enqueue(Pending pending) {
         if (!queue.offer(pending)) {
             rejected.increment();
             throw busy();
@@ -192,7 +208,10 @@ public class CheckoutCoordinator {
         }
         List<OrderDto> results;
         try {
-            results = orders.createBatch(batch.stream().map(p -> p.command).toList());
+            var keys = new HashMap<Long,String>();
+            for (var p : batch) if (p.key != null) keys.put(p.command.customerId(), p.key);
+            var commands = batch.stream().map(p -> p.command).toList();
+            results = keys.isEmpty() ? orders.createBatch(commands) : keyed.createBatch(commands, keys);
         } catch (RuntimeException batchFailed) {
             // Có đơn không đặt được (giỏ rỗng, thiếu kho...): đặt lại từng đơn để mỗi khách nhận đúng kết quả.
             fallbacks.increment();
@@ -206,7 +225,9 @@ public class CheckoutCoordinator {
 
     private void runSingle(Pending p) {
         try {
-            p.result.complete(orders.create(p.command.customerId(), p.command.input()));
+            p.result.complete(p.key == null
+                    ? orders.create(p.command.customerId(), p.command.input())
+                    : keyed.create(p.command.customerId(), p.key, p.command.input()));
         } catch (RuntimeException | Error e) {
             p.result.completeExceptionally(e);
         }

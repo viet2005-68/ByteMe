@@ -5,12 +5,15 @@ import org.example.common.BusinessException;
 import org.example.dto.FoodDto;
 import org.example.dto.CreateOrderRequest;
 import org.example.dto.OrderDto;
+import org.example.dto.OrderHistorySlice;
 import org.example.dto.OrderItemDto;
 import org.example.dto.OrderPage;
 import org.example.dto.OrderReadHeader;
 import org.example.dto.OrderReadItem;
+import org.example.dto.OrderSummary;
 import org.example.entity.*;
 import org.example.repository.OrderReadRepository;
+import org.example.repository.CheckoutBatchRepository;
 import org.example.repository.OrderRepository;
 import org.example.repository.OrderItemWriteRepository;
 import org.example.shared.api.Role;
@@ -43,6 +46,7 @@ public class OrderService {
             .collect(Collectors.joining("\",\"", "[\"", "\"]"));
 
     private final OrderRepository orders;
+    private final CheckoutBatchRepository batchWrites;
     private final OrderItemWriteRepository orderItemWrites;
     private final OrderReadRepository orderReads;
     private final CartService cartService;
@@ -73,29 +77,28 @@ public class OrderService {
         if (commands.stream().map(CheckoutCommand::customerId).distinct().count() != commands.size()) {
             throw new IllegalArgumentException("Một lô không được có hai đơn của cùng một khách");
         }
-        // 1) Khóa giỏ theo mã khách tăng dần (thứ tự khóa cố định giữa các lô) và đọc món.
-        Map<Long, Map<Long, Integer>> carts = new HashMap<>();
-        commands.stream().map(CheckoutCommand::customerId).sorted().forEach(customerId -> {
-            Map<Long, Integer> cart = cartService.getItemsForCheckout(customerId);
-            if (cart.isEmpty()) throw BusinessException.invalid("EMPTY_CART", "Giỏ hàng đang rỗng.");
-            carts.put(customerId, cart);
-        });
-        // 2) Phần không tranh chấp: header đơn và dọn giỏ của từng khách.
-        List<Order> saved = new ArrayList<>(commands.size());
+        if (commands.isEmpty()) return List.of();
+        var carts = batchWrites.takeCarts(commands.stream().map(CheckoutCommand::customerId).sorted().toList());
+        var headers = new ArrayList<Order>(commands.size());
         Map<Long, Integer> total = new HashMap<>();
-        for (CheckoutCommand command : commands) {
-            saved.add(orders.save(newOrder(command.customerId(), command.input())));
-            cartService.clearCart(command.customerId());
-            carts.get(command.customerId()).forEach((foodId, quantity) -> total.merge(foodId, quantity, Integer::sum));
+        for (var command : commands) {
+            var cart = carts.get(command.customerId());
+            if (cart == null || cart.isEmpty()) throw BusinessException.invalid("EMPTY_CART", "Giỏ hàng đang rỗng.");
+            headers.add(newOrder(command.customerId(), command.input()));
+            cart.forEach((id, qty) -> total.merge(id, qty, Math::addExact));
         }
-        // 3) Vùng tranh chấp: trừ kho MỘT lần mỗi món cho tổng của cả lô, theo mã món tăng dần.
-        Map<Long, FoodDto> reserved = foodService.reserveStock(total);
-        List<OrderDto> result = new ArrayList<>(commands.size());
-        for (int i = 0; i < commands.size(); i++) {
-            Order order = saved.get(i);
-            result.add(writeItems(order, carts.get(commands.get(i).customerId()), reserved));
+        batchWrites.insertOrders(headers);
+        var reserved = foodService.reserveStock(total);
+        var items = new ArrayList<OrderItem>();
+        for (var order : headers) {
+            carts.get(order.getUserId()).forEach((id, quantity) -> {
+                var food = reserved.get(id);
+                addItem(order, food, food.price(), quantity);
+            });
+            items.addAll(order.getItems());
         }
-        return result;
+        batchWrites.insertItems(items);
+        return headers.stream().map(OrderDto::fromEntity).toList();
     }
 
     // Checkout runs atomically.
@@ -168,31 +171,48 @@ public class OrderService {
                 .build());
     }
 
-    @Transactional(readOnly = true)
-    public OrderPage list(long userId, Role role, OrderStatus status, OrderType type, int page, int size) {
-        // Check page bounds and prevent offset overflow.
+    private static void validatePage(int page, int size) {
         if (page < 0 || size < 1 || size > 100 || page > Integer.MAX_VALUE / size) {
             throw BusinessException.invalid("VALIDATION_ERROR", "page >= 0; size từ 1 đến 100.");
         }
-        List<OrderStatus> statuses;
-        if (status != null) statuses = List.of(status);
-        else if (role == Role.EMPLOYEE) statuses = EMPLOYEE_QUEUE;
-        else statuses = List.of(OrderStatus.values());
+    }
+
+    private static List<OrderStatus> employeeStatuses(OrderStatus status) {
+        return status == null ? EMPLOYEE_QUEUE : List.of(status);
+    }
+
+    private long employeeCount(OrderStatus status, OrderType type) {
+        if (status == null) return orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name());
+        return type == null ? orders.countByStatus(status) : orders.countByStatusAndOrderType(status, type);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderHistorySlice customerHistory(long userId, OrderStatus status, OrderType type, int page, int size) {
+        validatePage(page, size);
+        return orderReads.customerHistory(userId, status, type, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderPage<OrderSummary> listEmployeeSummaries(OrderStatus status, OrderType type, int page, int size) {
+        validatePage(page, size);
+        var content = orders.findEmployeeSummaries(employeeStatuses(status), type, page, size);
+        return new OrderPage<>(content, page, size, employeeCount(status, type));
+    }
+
+    @Transactional(readOnly = true)
+    public OrderPage<OrderDto> list(long userId, Role role, OrderStatus status, OrderType type, int page, int size) {
+        validatePage(page, size);
+        List<OrderStatus> statuses = role == Role.EMPLOYEE ? employeeStatuses(status)
+                : (status == null ? List.of(OrderStatus.values()) : List.of(status));
         // Customers only see their own orders.
         Long ownerId = role == Role.CUSTOMER ? userId : null;
 
         List<OrderDto> content = cqrsEnabled
                 ? readProjections(ownerId, statuses, type, page, size)
                 : orders.findPage(ownerId, statuses, type, page, size).stream().map(OrderDto::fromEntity).toList();
-        long total;
-        if (role == Role.EMPLOYEE && status == null) {
-            total = orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name());
-        } else if (role == Role.EMPLOYEE) {
-            total = type == null ? orders.countByStatus(status) : orders.countByStatusAndOrderType(status, type);
-        } else {
-            total = orders.countMatching(ownerId, statuses, type);
-        }
-        return new OrderPage(content, page, size, total);
+        long total = role == Role.EMPLOYEE ? employeeCount(status, type)
+                : orders.countMatching(ownerId, statuses, type);
+        return new OrderPage<>(content, page, size, total);
     }
 
     private List<OrderDto> readProjections(Long ownerId, List<OrderStatus> statuses, OrderType type, int page, int size) {
@@ -210,7 +230,7 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public OrderDto get(long userId, Role role, long orderId) {
-        Order order = orders.findById(orderId).orElseThrow(OrderService::orderNotFound);
+        Order order = orders.findWithItemsById(orderId).orElseThrow(OrderService::orderNotFound);
         if (role == Role.CUSTOMER) requireOwner(order, userId);
         return OrderDto.fromEntity(order);
     }

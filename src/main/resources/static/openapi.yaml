@@ -844,12 +844,25 @@ paths:
         ở PENDING/CONFIRMED/PROCESSING/SHIPPING; nếu truyền status thì lọc đúng
         trạng thái đó, kể cả COMPLETED/CANCELLED. orderType kết hợp với status
         bằng AND. Sắp xếp createdAt giảm dần, rồi id giảm dần. Không có kết quả
-        hoặc page vượt số trang trả 200 với content rỗng; totalElements là số đơn
-        khớp bộ lọc, không phải số dòng của trang hiện tại. page * size phải ≤ 2147483647;
-        phân trang sai hoặc tên enum sai trả 400 VALIDATION_ERROR.
+        hoặc page vượt số trang trả 200 với content rỗng. Với full và summary,
+        totalElements là số đơn khớp bộ lọc. page * size phải ≤ 2147483647.
+        Phân trang sai hoặc tên enum sai trả 400 VALIDATION_ERROR.
+        Chỉ CUSTOMER được dùng view=history để xem lịch sử cá nhân có tổng tiền
+        và hasNext, không kèm danh sách món hay totalElements. EMPLOYEE dùng
+        view=history nhận 403 FORBIDDEN.
+        Chỉ EMPLOYEE được dùng view=summary để lấy thông tin tóm tắt.
+        CUSTOMER dùng view=summary nhận 403 FORBIDDEN. Giá trị view không hợp lệ
+        trả 400 VALIDATION_ERROR.
       security:
         - bearerAuth: []
       parameters:
+        - name: view
+          in: query
+          description: Chọn full để lấy chi tiết món, history cho lịch sử cá nhân hoặc summary cho hàng đợi nhân viên.
+          schema:
+            type: string
+            enum: [full, history, summary]
+            default: full
         - name: status
           in: query
           required: false
@@ -1176,7 +1189,9 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/OrderPage'
+            oneOf:
+              - $ref: '#/components/schemas/OrderPage'
+              - $ref: '#/components/schemas/OrderHistorySlice'
     BadRequest:
       description: JSON, path/query parameter hoặc dữ liệu nghiệp vụ không hợp lệ.
       content:
@@ -1814,14 +1829,78 @@ components:
         lineTotal:
           type: number
           description: VND; unitPrice × quantity.
+    OrderHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, orderType, status, createdAt, updatedAt, totalAmount]
+      properties:
+        id:
+          type: integer
+          format: int64
+        orderType:
+          $ref: '#/components/schemas/OrderType'
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        totalAmount:
+          type: number
+          description: Tổng tiền VND theo giá từng món tại thời điểm đặt đơn.
+    OrderHistorySlice:
+      type: object
+      additionalProperties: false
+      required: [content, page, size, hasNext]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderHistoryEntry'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasNext:
+          type: boolean
+          description: Còn đơn phù hợp với bộ lọc ở trang kế tiếp.
+    OrderSummary:
+      type: object
+      additionalProperties: false
+      required: [id, orderType, status, tableNumber, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        orderType:
+          $ref: '#/components/schemas/OrderType'
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        tableNumber:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     OrderPage:
       type: object
       required: [content, page, size, totalElements]
       properties:
         content:
           type: array
+          description: Mọi phần tử là Order khi view=full hoặc OrderSummary khi view=summary.
           items:
-            $ref: '#/components/schemas/Order'
+            oneOf:
+              - $ref: '#/components/schemas/Order'
+              - $ref: '#/components/schemas/OrderSummary'
         page:
           type: integer
           minimum: 0
