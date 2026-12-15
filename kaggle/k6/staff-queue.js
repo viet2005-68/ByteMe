@@ -1,12 +1,12 @@
 // R3 uses one employee token. Set API_RATE_LIMIT_ENABLED=false on the isolated benchmark server.
-// Run twice against the same data with ORDER_VIEW=full and ORDER_VIEW=summary.
+// Compare ORDER_VIEW=full, summary and queue on the same data.
 import http from "k6/http";
 import { check, sleep } from "k6";
 import { Trend } from "k6/metrics";
 import { BASE_URL, login, bearer, SUMMARY_STATS } from "./lib.js";
 
 const view = __ENV.ORDER_VIEW || "full";
-if (!["full", "summary"].includes(view)) throw new Error("ORDER_VIEW must be full or summary");
+if (!["full", "summary", "queue"].includes(view)) throw new Error("ORDER_VIEW must be full, summary or queue");
 const seconds = (n) => Math.max(1, Math.round(n * Number(__ENV.TIME_SCALE || 1))) + "s";
 const users = (n) => Math.max(1, Math.round(n * Number(__ENV.VU_SCALE || 1)));
 const bodyBytes = new Trend("queue_body_bytes");
@@ -26,7 +26,7 @@ export const options = {
 
 function url(page) {
   const query = `status=PENDING&page=${page}&size=10`;
-  return `${BASE_URL}/api/orders?${query}` + (view === "summary" ? "&view=summary" : "");
+  return `${BASE_URL}/api/orders?${query}` + (view === "full" ? "" : "&view=" + view);
 }
 
 export function setup() {
@@ -37,6 +37,9 @@ export function setup() {
   const first = probe.status === 200 && probe.json("content.0");
   if (!first || first.status !== "PENDING" || ("items" in first) !== (view === "full")) {
     throw new Error("Expected a nonempty PENDING page for view=" + view);
+  }
+  if (view === "queue" && (typeof probe.json("hasNext") !== "boolean" || "totalElements" in probe.json())) {
+    throw new Error("Expected a queue slice");
   }
   return headers;
 }

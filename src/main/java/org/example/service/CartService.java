@@ -27,9 +27,12 @@ public class CartService {
 
     @Transactional(readOnly = true)
     public CartDto getCart(long userId) {
-        return cartRepository.findByUserId(userId)
-                .map(this::toCartDto)
-                .orElseGet(() -> new CartDto(null, userId, List.of()));
+        var rows = cartRepository.readCart(userId);
+        if (rows.isEmpty()) return new CartDto(null, userId, List.of());
+        var items = rows.stream().filter(row -> row.itemId() != null)
+                .map(row -> new CartItemDto(row.itemId(), row.food(), row.quantity()))
+                .toList();
+        return new CartDto(rows.getFirst().cartId(), userId, items);
     }
 
     @Transactional

@@ -285,6 +285,71 @@ class OrderIntegrationTest {
         assertCode("ORDER_NOT_FOUND", () -> service.get(CUSTOMER, Role.CUSTOMER, 9999));
     }
 
+    @Test void queueSliceKeepsEmployeeFiltersAndSkipsCount() {
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            stats.clear();
+            var queue = service.employeeQueue(null, null, 0, 2);
+            assertEquals(1, stats.getPrepareStatementCount());
+            assertEquals(0, stats.getEntityLoadCount());
+            assertTrue(queue.hasNext());
+            assertEquals(service.listEmployeeSummaries(null, null, 0, 2).content(), queue.content());
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+        var filtered = service.employeeQueue(OrderStatus.PENDING, OrderType.DELIVERY, 0, 2);
+        assertEquals(List.of(1008L, 1001L), filtered.content().stream().map(OrderSummary::id).toList());
+        assertFalse(filtered.hasNext());
+        assertFalse(service.employeeQueue(null, null, 2, 2).hasNext());
+        assertTrue(service.employeeQueue(null, null, 3, 2).content().isEmpty());
+        assertCode("VALIDATION_ERROR", () -> service.employeeQueue(null, null, 0, 101));
+    }
+
+    @Test void cartProjectionReadsCurrentFoodAndKeepsEmptyCartIdentityInOneQuery() {
+        db.update("UPDATE foods SET status='INACTIVE', stock_quantity=0, price=9999 WHERE id=1");
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            stats.clear();
+            var cart = carts.getCart(CUSTOMER);
+            assertEquals(1, stats.getPrepareStatementCount());
+            assertEquals(0, stats.getEntityLoadCount());
+            assertEquals(1L, cart.id());
+            assertEquals(CUSTOMER, cart.userId());
+            assertEquals(List.of(1L, 2L, 14L), cart.items().stream().map(i -> i.food().id()).toList());
+            var first = cart.items().getFirst();
+            assertEquals(2, first.quantity());
+            assertEquals(1L, first.id());
+            assertEquals("INACTIVE", first.food().status());
+            assertEquals(0, first.food().stockQuantity());
+            assertEquals(new BigDecimal("9999.00"), first.food().price());
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+        assertEquals(3L, carts.getCart(6L).id());
+        assertTrue(carts.getCart(6L).items().isEmpty());
+    }
+
+    @Test void wordSearchUsesNameAndDescriptionAndLeavesSubstringSearchIntact() {
+        db.update("""
+                INSERT INTO foods (id, category_id, name, description, price, status) VALUES
+                  (80,1,'Xoài 50%_!','Mẫu',5000,'ACTIVE'),
+                  (81,2,'Sinh tố thử','Xoài',6000,'ACTIVE'),
+                  (82,1,'Xoài xanh thử','Mẫu',4000,'INACTIVE')
+                """);
+        var first = foods.searchWords(" XOÀI ", null, new PageQuery(0, 1));
+        assertEquals(2, first.totalElements());
+        assertEquals(80L, first.content().getFirst().id());
+        assertEquals(81L, foods.searchWords("xoài", null, new PageQuery(1, 1)).content().getFirst().id());
+        assertEquals(1, foods.searchWords("xoài", 2L, null).totalElements());
+        assertEquals(0, foods.searchWords("oài", null, null).totalElements());
+        assertEquals(2, foods.searchFoods("OÀI", null).size());
+        assertEquals(1, foods.searchFoods("50%_!", null).size());
+        assertCode("VALIDATION_ERROR", () -> foods.searchWords("  ", null, null));
+        assertCode("CATEGORY_NOT_FOUND", () -> foods.searchWords("xoài", 999L, null));
+    }
+
     @Test void employeeSummaryMatchesFullPagesWithoutLoadingEntitiesOrItems() {
         db.update("UPDATE orders SET created_at = '2026-10-01 03:01:00' WHERE id IN (1001, 1002)");
         var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
@@ -343,13 +408,13 @@ class OrderIntegrationTest {
         }
     }
 
-    @Test void readCartFetchesItemsAndFoodInTwoStatements() {
+    @Test void readCartFetchesItemsAndFoodInOneStatement() {
         var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         stats.setStatisticsEnabled(true);
         try {
             stats.clear();
             assertEquals(3, carts.getCart(CUSTOMER).items().size());
-            assertEquals(2, stats.getPrepareStatementCount());
+            assertEquals(1, stats.getPrepareStatementCount());
         } finally {
             stats.setStatisticsEnabled(false);
         }

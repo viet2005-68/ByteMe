@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.common.BusinessException;
 import org.example.common.CurrentUser;
+import org.example.common.ReadCoalescer;
 import org.example.dto.CreateOrderRequest;
 import org.example.dto.OrderDto;
 import org.example.dto.StatusRequest;
@@ -33,6 +34,10 @@ public class OrderController {
     private final IdempotentCheckoutService idempotentCheckout;
     private final CheckoutAdmission checkoutAdmission;
 
+    // Employees currently share a single restaurant. Never share customer reads.
+    private record StaffQuery(String view, OrderStatus status, OrderType type, int page, int size) {}
+    private final ReadCoalescer<StaffQuery, Object> staffReads = new ReadCoalescer<>();
+
     @PostMapping
     public ResponseEntity<OrderDto> create(@AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody CreateOrderRequest request,
@@ -60,21 +65,31 @@ public class OrderController {
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
             @RequestParam(defaultValue = "full") String view) {
         long userId = CurrentUser.id(user);
-        var result = switch (view) {
-            case "full" -> orderService.list(userId, user.role(), status, orderType, page, size);
-            case "history" -> {
-                if (user.role() != Role.CUSTOMER)
-                    throw BusinessException.forbidden("FORBIDDEN", "Chỉ khách hàng được xem lịch sử cá nhân.");
-                yield orderService.customerHistory(userId, status, orderType, page, size);
-            }
-            case "summary" -> {
-                if (user.role() != Role.EMPLOYEE)
-                    throw BusinessException.forbidden("FORBIDDEN", "Chỉ nhân viên được xem danh sách tóm tắt.");
-                yield orderService.listEmployeeSummaries(status, orderType, page, size);
-            }
-            default -> throw BusinessException.invalid("VALIDATION_ERROR", "view phải là full, history hoặc summary.");
-        };
+        Object result;
+        if (user.role() == Role.EMPLOYEE) {
+            var key = new StaffQuery(view, status, orderType, page, size);
+            result = staffReads.read(key, () -> switch (view) {
+                case "full" -> orderService.list(userId, Role.EMPLOYEE, status, orderType, page, size);
+                case "summary" -> orderService.listEmployeeSummaries(status, orderType, page, size);
+                case "queue" -> orderService.employeeQueue(status, orderType, page, size);
+                case "history" -> throw BusinessException.forbidden("FORBIDDEN", "Chỉ khách hàng được xem lịch sử cá nhân.");
+                default -> throw invalidView();
+            });
+        } else if (user.role() == Role.CUSTOMER) {
+            result = switch (view) {
+                case "full" -> orderService.list(userId, user.role(), status, orderType, page, size);
+                case "history" -> orderService.customerHistory(userId, status, orderType, page, size);
+                case "summary", "queue" -> throw BusinessException.forbidden("FORBIDDEN", "Chỉ nhân viên được xem hàng đợi.");
+                default -> throw invalidView();
+            };
+        } else {
+            throw BusinessException.forbidden("FORBIDDEN", "Không có quyền xem danh sách đơn.");
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+    }
+
+    private static BusinessException invalidView() {
+        return BusinessException.invalid("VALIDATION_ERROR", "view phải là full, history, summary hoặc queue.");
     }
 
     @GetMapping("/{orderId}")

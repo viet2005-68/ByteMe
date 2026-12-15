@@ -35,8 +35,8 @@ public interface FoodRepository extends JpaRepository<Food, Long> {
     @Query("""
             select f from Food f
             where f.status = 'ACTIVE' and (:categoryId is null or f.categoryId = :categoryId)
-              and (lower(f.name) like lower(concat('%', :keyword, '%')) escape '!'
-                   or lower(f.description) like lower(concat('%', :keyword, '%')) escape '!')
+              and (f.name like concat('%', :keyword, '%') escape '!'
+                   or f.description like concat('%', :keyword, '%') escape '!')
             order by f.id""")
     Page<Food> searchActive(String keyword, Long categoryId, Pageable pageable);
 
@@ -46,6 +46,21 @@ public interface FoodRepository extends JpaRepository<Food, Long> {
 
     default PageResult<Food> searchActive(String keyword, Long categoryId, PageQuery pagination) {
         return toResult(searchActive(keyword, categoryId, PageRequest.of(pagination.page(), pagination.size())));
+    }
+
+    String WORD_FILTER = """
+             from foods f where f.status = 'ACTIVE'
+             and (:categoryId is null or f.category_id = :categoryId)
+             and match(f.name, f.description) against (:keyword in natural language mode)
+            """;
+
+    @Query(value = "select f.* " + WORD_FILTER + " order by f.id",
+            countQuery = "select count(*) " + WORD_FILTER, nativeQuery = true)
+    Page<Food> searchWords(String keyword, Long categoryId, Pageable pageable);
+
+    default PageResult<Food> searchWords(String keyword, Long categoryId, PageQuery pagination) {
+        Pageable request = pagination == null ? Pageable.unpaged() : PageRequest.of(pagination.page(), pagination.size());
+        return toResult(searchWords(keyword, categoryId, request));
     }
 
     private static PageResult<Food> toResult(Page<Food> page) {

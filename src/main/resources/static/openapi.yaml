@@ -254,7 +254,10 @@ paths:
       operationId: searchActiveFoods
       summary: Tìm món đang bán theo từ khóa
       description: >-
-        Tìm chuỗi con trong tên hoặc mô tả, không phân biệt hoa thường; q được trim.
+        Mặc định tìm chuỗi con trong tên hoặc mô tả, không phân biệt hoa thường.
+        Với match=words, MySQL FULLTEXT tìm món khớp ít nhất một từ được lập chỉ mục.
+        Các từ dừng và từ ngắn hơn ngưỡng của MySQL có thể bị bỏ qua.
+        Cả hai chế độ đều bỏ khoảng trắng ở hai đầu q.
         Các ký tự %, _ và ! được escape, không là wildcard do client chỉ định.
         Chỉ trả ACTIVE, kể cả tồn kho 0; id tăng dần. Gửi page hoặc size để phân
         trang; bỏ cả hai để lấy mọi kết quả. Kiểm tra q trước categoryId; q sai trả
@@ -269,6 +272,12 @@ paths:
           schema:
             type: string
             minLength: 1
+        - name: match
+          in: query
+          schema:
+            type: string
+            enum: [contains, words]
+            default: contains
         - $ref: '#/components/parameters/CategoryIdQuery'
         - $ref: '#/components/parameters/PaginationPage'
         - $ref: '#/components/parameters/PaginationSize'
@@ -850,18 +859,19 @@ paths:
         Chỉ CUSTOMER được dùng view=history để xem lịch sử cá nhân có tổng tiền
         và hasNext, không kèm danh sách món hay totalElements. EMPLOYEE dùng
         view=history nhận 403 FORBIDDEN.
-        Chỉ EMPLOYEE được dùng view=summary để lấy thông tin tóm tắt.
-        CUSTOMER dùng view=summary nhận 403 FORBIDDEN. Giá trị view không hợp lệ
+        Chỉ EMPLOYEE được dùng view=summary hoặc view=queue để lấy thông tin tóm tắt.
+        Với view=queue, hasNext thay cho totalElements.
+        CUSTOMER dùng hai chế độ này nhận 403 FORBIDDEN. Giá trị view không hợp lệ
         trả 400 VALIDATION_ERROR.
       security:
         - bearerAuth: []
       parameters:
         - name: view
           in: query
-          description: Chọn full để lấy chi tiết món, history cho lịch sử cá nhân hoặc summary cho hàng đợi nhân viên.
+          description: Chọn full để lấy chi tiết món, history cho lịch sử cá nhân hoặc summary và queue cho hàng đợi nhân viên.
           schema:
             type: string
-            enum: [full, history, summary]
+            enum: [full, history, summary, queue]
             default: full
         - name: status
           in: query
@@ -1189,9 +1199,10 @@ components:
       content:
         application/json:
           schema:
-            oneOf:
+            anyOf:
               - $ref: '#/components/schemas/OrderPage'
               - $ref: '#/components/schemas/OrderHistorySlice'
+              - $ref: '#/components/schemas/StaffQueueSlice'
     BadRequest:
       description: JSON, path/query parameter hoặc dữ liệu nghiệp vụ không hợp lệ.
       content:
@@ -1859,6 +1870,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OrderHistoryEntry'
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasNext:
+          type: boolean
+          description: Còn đơn phù hợp với bộ lọc ở trang kế tiếp.
+    StaffQueueSlice:
+      type: object
+      additionalProperties: false
+      required: [content, page, size, hasNext]
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderSummary'
         page:
           type: integer
           minimum: 0

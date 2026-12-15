@@ -165,6 +165,26 @@ Gọi `GET /api/orders/{orderId}` khi cần xem món và tổng tiền. Bỏ `vi
 dùng `view=full` để lấy danh sách đầy đủ như trước. Khách hàng gọi `view=summary`
 sẽ nhận HTTP 403.
 
+Nếu giao diện nhân viên chỉ cần nút “Xem thêm”, gọi
+`GET /api/orders?status=PENDING&page=0&size=10&view=queue`. Các trường của đơn
+giống `summary`. Máy chủ lấy thêm một dòng để trả `hasNext` và bỏ truy vấn đếm.
+Khách hàng gọi `view=queue` sẽ nhận HTTP 403.
+
+Các lượt xem hàng đợi giống nhau và các lượt tìm món giống nhau đang diễn ra
+trên cùng một instance dùng chung truy vấn. Khóa gồm chế độ, bộ lọc và trang.
+Mỗi lượt chờ tối đa 4 giây để nhận kết quả từ lượt đang chạy. Kết quả không được
+lưu lại sau khi truy vấn hoàn tất. Hàng đợi hiện dùng chung cho nhân viên một
+nhà hàng. Nếu phân quyền theo chi nhánh, cần thêm chi nhánh vào cả truy vấn và khóa.
+Giỏ hàng và lịch sử khách hàng được đọc riêng theo tài khoản.
+
+Tìm chuỗi con vẫn là mặc định, ví dụ `GET /api/foods/search?q=gà`.
+Để tìm theo từ, gọi `GET /api/foods/search?q=phở&match=words&page=0&size=10`.
+MySQL FULLTEXT chọn món khớp ít nhất một từ được lập chỉ mục trong tên hoặc
+mô tả, sắp xếp theo mã món. Từ dừng và từ ngắn như “gà” hoặc “bò” có thể
+bị bỏ qua. Dùng `match=contains` để tìm chuỗi con hoặc từ ngắn. Với DB đã có,
+chạy [migration V10](src/main/resources/db/migration/V10__food_word_search.sql)
+một lần trước khi dùng `match=words`. DB mới dùng schema.sql đã có chỉ mục.
+
 `GET /api/foods`, `GET /api/foods/search`, `GET /api/flash-sales` và
 `GET /api/reports/sales/daily` hỗ trợ `page` và `size`. Ví dụ,
 `GET /api/foods?categoryId=2&page=0&size=20` trả tối đa 20 món trong danh mục 2.

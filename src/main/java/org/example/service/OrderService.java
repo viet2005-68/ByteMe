@@ -11,6 +11,7 @@ import org.example.dto.OrderPage;
 import org.example.dto.OrderReadHeader;
 import org.example.dto.OrderReadItem;
 import org.example.dto.OrderSummary;
+import org.example.dto.StaffQueueSlice;
 import org.example.entity.*;
 import org.example.repository.OrderReadRepository;
 import org.example.repository.CheckoutBatchRepository;
@@ -190,6 +191,12 @@ public class OrderService {
     public OrderHistorySlice customerHistory(long userId, OrderStatus status, OrderType type, int page, int size) {
         validatePage(page, size);
         return orderReads.customerHistory(userId, status, type, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public StaffQueueSlice employeeQueue(OrderStatus status, OrderType type, int page, int size) {
+        validatePage(page, size);
+        return orders.queue(employeeStatuses(status), type, page, size);
     }
 
     @Transactional(readOnly = true)

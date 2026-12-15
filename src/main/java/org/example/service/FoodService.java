@@ -70,14 +70,20 @@ public class FoodService {
 
     @Transactional(readOnly = true)
     public List<FoodDto> searchFoods(String keyword, Long categoryId) {
-        String escaped = searchKeyword(keyword, categoryId);
+        String escaped = escapeLike(searchKeyword(keyword, categoryId));
         return foodRepository.searchActive(escaped, categoryId).stream().map(FoodDto::fromEntity).toList();
     }
 
     @Transactional(readOnly = true)
     public PageResult<FoodDto> searchFoods(String keyword, Long categoryId, PageQuery pagination) {
-        String escaped = searchKeyword(keyword, categoryId);
+        String escaped = escapeLike(searchKeyword(keyword, categoryId));
         return foodRepository.searchActive(escaped, categoryId, pagination).map(FoodDto::fromEntity);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<FoodDto> searchWords(String keyword, Long categoryId, PageQuery pagination) {
+        String term = searchKeyword(keyword, categoryId);
+        return foodRepository.searchWords(term, categoryId, pagination).map(FoodDto::fromEntity);
     }
 
     private String searchKeyword(String keyword, Long categoryId) {
@@ -86,7 +92,7 @@ public class FoodService {
         }
 
         if (categoryId != null) requireCategory(categoryId);
-        return escapeLike(keyword.trim());
+        return keyword.trim();
     }
 
     @Transactional

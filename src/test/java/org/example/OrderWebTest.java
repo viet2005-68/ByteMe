@@ -23,6 +23,7 @@ import org.example.dto.OrderHistoryEntry;
 import org.example.dto.OrderHistorySlice;
 import org.example.dto.OrderPage;
 import org.example.dto.OrderSummary;
+import org.example.dto.StaffQueueSlice;
 import org.example.entity.*;
 import org.example.service.CheckoutCoordinator;
 import org.example.service.OrderService;
@@ -188,6 +189,19 @@ class OrderWebTest {
         http.perform(get("/api/orders?view=history").header("Authorization", "Bearer employee"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
         verifyNoInteractions(service);
+    }
+
+    @Test void queueIsEmployeeOnlyAndHasNoCount() throws Exception {
+        http.perform(get("/api/orders?view=queue").header("Authorization", "Bearer customer"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+        when(service.employeeQueue(OrderStatus.PENDING, null, 1, 10))
+                .thenReturn(new StaffQueueSlice(List.of(), 1, 10, false));
+        http.perform(get("/api/orders?view=queue&status=PENDING&page=1&size=10")
+                        .header("Authorization", "Bearer employee"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.hasNext").value(false)).andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.totalElements").doesNotExist());
     }
 
     @Test void employeeSummaryKeepsPaginationAndOmitsOrderDetails() throws Exception {

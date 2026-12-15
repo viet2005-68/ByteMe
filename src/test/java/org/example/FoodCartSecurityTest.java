@@ -1,6 +1,9 @@
 package org.example;
 
 import java.time.Instant;
+import java.util.List;
+import org.example.common.PageQuery;
+import org.example.dto.PageResult;
 import org.example.controller.CartController;
 import org.example.service.CartService;
 import org.example.common.BusinessException;
@@ -23,6 +26,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -35,6 +39,18 @@ class FoodCartSecurityTest {
     @MockitoBean CartService cart;
     @MockitoBean JwtDecoder decoder;
     @MockitoBean LoginRateLimiter limiter;
+
+    @Test void searchModeIsExplicitAndMaintainsTotalHeader() throws Exception {
+        when(foods.searchWords("phở", 1L, new PageQuery(0, 5))).thenReturn(new PageResult<>(List.of(), 0));
+        http.perform(get("/api/foods/search").param("q", "phở").param("categoryId", "1")
+                        .param("match", "words").param("size", "5"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Total-Count", "0"));
+        http.perform(get("/api/foods/search").param("q", "gà"))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("X-Total-Count"));
+        verify(foods).searchFoods("gà", null);
+        http.perform(get("/api/foods/search").param("q", "gà").param("match", "unknown"))
+                .andExpect(status().isBadRequest());
+    }
 
     @BeforeEach void tokens() {
         for (String role : new String[]{"CUSTOMER", "EMPLOYEE", "ADMIN"}) {
