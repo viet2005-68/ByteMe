@@ -8,6 +8,7 @@ import org.example.entity.OrderType;
 import org.example.entity.PaymentMethod;
 import org.example.service.CheckoutCoordinator;
 import org.example.service.OrderService;
+import org.example.service.IdempotentCheckoutService;
 import org.example.service.OrderService.CheckoutCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,7 @@ class CheckoutCoordinatorTest {
             PaymentMethod.CASH, null);
 
     final OrderService orders = mock(OrderService.class);
+    final IdempotentCheckoutService keyed = mock(IdempotentCheckoutService.class);
     final ExecutorService clients = Executors.newCachedThreadPool();
     CheckoutCoordinator coordinator;
 
@@ -45,7 +47,7 @@ class CheckoutCoordinatorTest {
     }
 
     CheckoutCoordinator start(int maxBatch, int maxQueue, Duration maxWait) {
-        coordinator = new CheckoutCoordinator(orders, true, 1, maxBatch, maxQueue, maxWait);
+        coordinator = new CheckoutCoordinator(orders, keyed, true, 1, maxBatch, maxQueue, maxWait);
         ReflectionStart.start(coordinator);
         return coordinator;
     }
@@ -119,6 +121,38 @@ class CheckoutCoordinatorTest {
         assertEquals(1, coordinator.fallbackCount());
     }
 
+    @Test void failedMixedBatchFallsBackWithoutDroppingKeys() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        when(orders.validate(any())).thenReturn(REQUEST);
+        when(orders.create(1L, REQUEST)).thenAnswer(call -> {
+            entered.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            return order(1, 1);
+        });
+        when(keyed.createBatch(anyList(), anyMap())).thenThrow(
+                BusinessException.conflict("IDEMPOTENCY_KEY_REUSED", "conflict"));
+        when(keyed.create(2L,"retry",REQUEST)).thenReturn(order(42,2));
+        when(keyed.create(3L,"conflict",REQUEST)).thenThrow(
+                BusinessException.conflict("IDEMPOTENCY_KEY_REUSED", "conflict"));
+        when(orders.create(4L, REQUEST)).thenReturn(order(44,4));
+        start(32,100,Duration.ofSeconds(5));
+        var first = submitAsync(1);
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        var retry = clients.submit(() -> coordinator.submitKeyed(2,"retry",REQUEST));
+        var conflict = clients.submit(() -> coordinator.submitKeyed(3,"conflict",REQUEST));
+        var ordinary = submitAsync(4);
+        awaitQueued(3);
+        release.countDown();
+        first.get(5,TimeUnit.SECONDS);
+        assertEquals(42L,retry.get(5,TimeUnit.SECONDS).id());
+        assertEquals("IDEMPOTENCY_KEY_REUSED",businessCode(conflict));
+        assertEquals(44L,ordinary.get(5,TimeUnit.SECONDS).id());
+        assertEquals(1,coordinator.fallbackCount());
+        verify(keyed).createBatch(anyList(),eq(Map.of(2L,"retry",3L,"conflict")));
+        verify(orders,never()).create(eq(2L),any());
+    }
+
     @Test void secondOrderOfSameCustomerGoesToALaterBatch() throws Exception {
         CountDownLatch release = blockFirstCreate();
         List<List<Long>> batches = new CopyOnWriteArrayList<>();
@@ -180,7 +214,7 @@ class CheckoutCoordinatorTest {
 
     @Test void disabledCallsServiceDirectly() {
         when(orders.create(5L, REQUEST)).thenReturn(order(9, 5));
-        coordinator = new CheckoutCoordinator(orders, false, 1, 32, 10, Duration.ofSeconds(1));
+        coordinator = new CheckoutCoordinator(orders, keyed, false, 1, 32, 10, Duration.ofSeconds(1));
         ReflectionStart.start(coordinator);
         assertEquals(9L, coordinator.submit(5, REQUEST).id());
         verify(orders, never()).validate(any());

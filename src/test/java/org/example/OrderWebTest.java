@@ -112,6 +112,17 @@ class OrderWebTest {
         verify(checkout, never()).submit(anyLong(), any());
     }
 
+    @Test void keyedRequestUsesEnabledBatchCoordinator() throws Exception {
+        when(checkout.enabled()).thenReturn(true);
+        when(checkout.submitKeyed(eq(4L),eq("retry-1"),any())).thenReturn(order(OrderType.DINE_IN, OrderStatus.PENDING));
+        http.perform(post("/api/orders").header("Authorization", "Bearer customer")
+                .header("Idempotency-Key", "retry-1").contentType("application/json")
+                .content("{\"orderType\":\"DINE_IN\",\"tableNumber\":\"B05\",\"paymentMethod\":\"CASH\"}"))
+                .andExpect(status().isCreated()).andExpect(header().string("Location","/api/orders/1001"));
+        verify(checkout).submitKeyed(eq(4L),eq("retry-1"),any());
+        verifyNoInteractions(idempotentCheckout);
+    }
+
     @Test void creationWithoutKeyUsesEnabledBatchCoordinator() throws Exception {
         when(checkout.enabled()).thenReturn(true);
         when(checkout.submit(anyLong(), any())).thenReturn(order(OrderType.DINE_IN, OrderStatus.PENDING));

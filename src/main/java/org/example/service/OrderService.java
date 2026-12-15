@@ -12,6 +12,7 @@ import org.example.dto.OrderReadItem;
 import org.example.dto.OrderSummary;
 import org.example.entity.*;
 import org.example.repository.OrderReadRepository;
+import org.example.repository.CheckoutBatchRepository;
 import org.example.repository.OrderRepository;
 import org.example.repository.OrderItemWriteRepository;
 import org.example.shared.api.Role;
@@ -44,6 +45,7 @@ public class OrderService {
             .collect(Collectors.joining("\",\"", "[\"", "\"]"));
 
     private final OrderRepository orders;
+    private final CheckoutBatchRepository batchWrites;
     private final OrderItemWriteRepository orderItemWrites;
     private final OrderReadRepository orderReads;
     private final CartService cartService;
@@ -74,29 +76,28 @@ public class OrderService {
         if (commands.stream().map(CheckoutCommand::customerId).distinct().count() != commands.size()) {
             throw new IllegalArgumentException("Một lô không được có hai đơn của cùng một khách");
         }
-        // 1) Khóa giỏ theo mã khách tăng dần (thứ tự khóa cố định giữa các lô) và đọc món.
-        Map<Long, Map<Long, Integer>> carts = new HashMap<>();
-        commands.stream().map(CheckoutCommand::customerId).sorted().forEach(customerId -> {
-            Map<Long, Integer> cart = cartService.getItemsForCheckout(customerId);
-            if (cart.isEmpty()) throw BusinessException.invalid("EMPTY_CART", "Giỏ hàng đang rỗng.");
-            carts.put(customerId, cart);
-        });
-        // 2) Phần không tranh chấp: header đơn và dọn giỏ của từng khách.
-        List<Order> saved = new ArrayList<>(commands.size());
+        if (commands.isEmpty()) return List.of();
+        var carts = batchWrites.takeCarts(commands.stream().map(CheckoutCommand::customerId).sorted().toList());
+        var headers = new ArrayList<Order>(commands.size());
         Map<Long, Integer> total = new HashMap<>();
-        for (CheckoutCommand command : commands) {
-            saved.add(orders.save(newOrder(command.customerId(), command.input())));
-            cartService.clearCart(command.customerId());
-            carts.get(command.customerId()).forEach((foodId, quantity) -> total.merge(foodId, quantity, Integer::sum));
+        for (var command : commands) {
+            var cart = carts.get(command.customerId());
+            if (cart == null || cart.isEmpty()) throw BusinessException.invalid("EMPTY_CART", "Giỏ hàng đang rỗng.");
+            headers.add(newOrder(command.customerId(), command.input()));
+            cart.forEach((id, qty) -> total.merge(id, qty, Math::addExact));
         }
-        // 3) Vùng tranh chấp: trừ kho MỘT lần mỗi món cho tổng của cả lô, theo mã món tăng dần.
-        Map<Long, FoodDto> reserved = foodService.reserveStock(total);
-        List<OrderDto> result = new ArrayList<>(commands.size());
-        for (int i = 0; i < commands.size(); i++) {
-            Order order = saved.get(i);
-            result.add(writeItems(order, carts.get(commands.get(i).customerId()), reserved));
+        batchWrites.insertOrders(headers);
+        var reserved = foodService.reserveStock(total);
+        var items = new ArrayList<OrderItem>();
+        for (var order : headers) {
+            carts.get(order.getUserId()).forEach((id, quantity) -> {
+                var food = reserved.get(id);
+                addItem(order, food, food.price(), quantity);
+            });
+            items.addAll(order.getItems());
         }
-        return result;
+        batchWrites.insertItems(items);
+        return headers.stream().map(OrderDto::fromEntity).toList();
     }
 
     // Checkout runs atomically.

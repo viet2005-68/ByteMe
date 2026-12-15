@@ -334,6 +334,26 @@ class OrderIntegrationTest {
         assertEquals(order.createdAt(), read.createdAt());
     }
 
+    @Test void bulkRowsMapToOriginalCustomersAndMatchPersistedDto() {
+        var commands = List.of(new OrderService.CheckoutCommand(5,service.validate(dineIn())),
+                new OrderService.CheckoutCommand(4,service.validate(dineIn())));
+        var result = service.createBatch(commands);
+        assertEquals(List.of(5L,4L),result.stream().map(OrderDto::userId).toList());
+        for (OrderDto dto : result) assertEquals(dto,service.get(dto.userId(),Role.CUSTOMER,dto.id()));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM cart_items",Integer.class));
+    }
+
+    @Test void invalidStockRestoresAllCartsAndRollsBackHeadersAndReservations() {
+        int originalStock = stock(1);
+        db.update("UPDATE foods SET stock_quantity=0 WHERE id=14");
+        var commands = List.of(new OrderService.CheckoutCommand(5,service.validate(dineIn())),
+                new OrderService.CheckoutCommand(4,service.validate(dineIn())));
+        assertThrows(BusinessException.class, () -> service.createBatch(commands));
+        assertEquals(originalStock,stock(1));
+        assertEquals(6,db.queryForObject("SELECT COUNT(*) FROM cart_items",Integer.class));
+        assertEquals(8,db.queryForObject("SELECT COUNT(*) FROM orders",Integer.class));
+    }
+
     @Test void checkoutPersistsTenItemsAndSameTransactionReadsThemInCartOrder() {
         db.update("DELETE ci FROM cart_items ci JOIN carts c ON c.id=ci.cart_id WHERE c.user_id=?", CUSTOMER);
         db.update("UPDATE foods SET stock_quantity=100 WHERE id BETWEEN 1 AND 10");

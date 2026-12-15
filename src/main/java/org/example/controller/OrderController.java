@@ -39,10 +39,17 @@ public class OrderController {
             @Valid @RequestBody CreateOrderRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String key) {
         long customerId = CurrentUser.id(user);
-        OrderDto order = key == null && checkout.enabled()
-                ? checkout.submit(customerId, request)
-                : checkoutAdmission.execute(() -> key == null ? checkout.submit(customerId, request)
-                    : idempotentCheckout.create(customerId, key, request));
+        OrderDto order;
+        if (key != null && checkout.enabled()) {
+            order = checkoutAdmission.coalesce(customerId, key, request,
+                    () -> checkout.submitKeyed(customerId, key, request));
+        } else if (key != null) {
+            order = checkoutAdmission.executeKeyed(customerId, key, request,
+                    () -> idempotentCheckout.create(customerId, key, request));
+        } else {
+            order = checkout.enabled() ? checkout.submit(customerId, request)
+                    : checkoutAdmission.execute(() -> checkout.submit(customerId, request));
+        }
         // Return the new order's location.
         return ResponseEntity.created(URI.create("/api/orders/" + order.id()))
                 .cacheControl(CacheControl.noStore()).body(order);

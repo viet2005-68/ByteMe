@@ -41,6 +41,11 @@ public class AdapterConfiguration {
         });
         return bulkhead;
     }
+    @Bean io.micrometer.core.instrument.binder.MeterBinder joinedMetrics(org.example.service.CheckoutAdmission admission) {
+        return registry -> FunctionCounter.builder("byteme.checkout.joined", admission, c -> c.joinedCount())
+                .register(registry);
+    }
+
     // Pha 2 (ADR-07): số đo của bộ đặt đơn theo lô.
     @Bean io.micrometer.core.instrument.binder.MeterBinder checkoutBatchingMetrics(org.example.service.CheckoutCoordinator checkout) {
         return registry -> {
