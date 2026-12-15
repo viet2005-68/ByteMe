@@ -45,7 +45,7 @@ BASE_ENV = {
 JVM_OPTS = ["-Xms2g", "-Xmx6g"]
 
 # Kịch bản cần bench-seed.sql (2.000 khách benchmark, tồn kho lớn).
-NEEDS_BENCH_SEED = {"mixed-distinct", "checkout", "checkout-spread", "order-lifecycle", "order-mixed"}
+NEEDS_BENCH_SEED = {"mixed-distinct", "mixed-refresh", "checkout", "checkout-spread", "order-lifecycle", "order-mixed"}
 
 # Bất biến dữ liệu, kiểm tra trước và sau mỗi lượt (mysql -N -B):
 #  - mỗi món: tồn kho + tổng số lượng trong các đơn chưa hủy phải KHÔNG ĐỔI
