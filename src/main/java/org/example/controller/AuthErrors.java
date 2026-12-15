@@ -18,7 +18,7 @@ public class AuthErrors {
     @ExceptionHandler(AuthFailure.class)
     ResponseEntity<ApiError> auth(AuthFailure e, HttpServletRequest r) {
         int status = switch (e.code()) {
-            case "INVALID_CREDENTIALS" -> 401;
+            case "INVALID_CREDENTIALS", "INVALID_REFRESH_TOKEN" -> 401;
             case "ACCOUNT_NOT_ACTIVE" -> 403;
             default -> 400;
         };

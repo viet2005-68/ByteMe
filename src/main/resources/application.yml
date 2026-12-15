@@ -111,6 +111,12 @@ auth:
     # 0s = tắt. Đổi mật khẩu tự vô hiệu mục cũ vì khóa cache là hash đã lưu.
     verified-cache-ttl: ${AUTH_VERIFIED_CACHE_TTL:5m}
     verified-cache-max-entries: ${AUTH_VERIFIED_CACHE_MAX_ENTRIES:10000}
+  refresh:
+    # Refresh token: mỗi token sống ttl, cả phiên (từ lần nhập mật khẩu) không quá max-lifetime.
+    # Gia hạn bằng refresh token không chạy BCrypt.
+    ttl: ${AUTH_REFRESH_TOKEN_TTL:14d}
+    max-lifetime: ${AUTH_REFRESH_TOKEN_MAX_LIFETIME:30d}
+    cleanup-interval: ${AUTH_REFRESH_TOKEN_CLEANUP_INTERVAL:PT1H}
   register:
     # Đăng ký dùng chung bulkhead BCrypt với đăng nhập: giới hạn theo IP để spam đăng ký không làm login 503.
     ip-limit: ${AUTH_REGISTER_IP_LIMIT:5}

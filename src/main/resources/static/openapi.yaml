@@ -102,7 +102,8 @@ paths:
         Chỉ 401 INVALID_CREDENTIALS bị tính là lần sai; đăng nhập thành công xóa
         bộ đếm của cặp email + IP. Vượt quota trả 429 LOGIN_RATE_LIMITED và
         Retry-After. JWT RS256 có TTL mặc định 5400 giây
-        (auth.ttl-seconds); chưa có refresh/logout/revocation.
+        (auth.ttl-seconds). Response kèm refreshToken để gia hạn qua
+        POST /api/auth/refresh mà không gửi lại mật khẩu.
       security: []
       requestBody:
         required: true
@@ -126,6 +127,69 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshAccessToken
+      summary: Đổi refresh token lấy access token và refresh token mới
+      description: >-
+        Không cần mật khẩu, không chạy BCrypt. Mỗi refresh token dùng được một lần:
+        thành công thì token cũ hết hiệu lực và response trả token mới (xoay vòng).
+        Gửi lại token đã dùng hoặc đã thu hồi sẽ thu hồi cả phiên (mọi token sinh
+        ra từ cùng lần đăng nhập) và trả 401; hai request song song dùng cùng token
+        cũng bị coi là dùng lại. Token sống auth.refresh.ttl (mặc định 14 ngày); cả
+        phiên không quá auth.refresh.max-lifetime (mặc định 30 ngày) kể từ lần đăng
+        nhập bằng mật khẩu. Token sai, hết hạn hoặc đã thu hồi trả 401
+        INVALID_REFRESH_TOKEN; tài khoản không còn ACTIVE trả 403
+        ACCOUNT_NOT_ACTIVE và thu hồi cả phiên.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/TokenIssued'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Đăng xuất, thu hồi refresh token
+      description: >-
+        Thu hồi cả phiên của refresh token. Luôn trả 204, kể cả token lạ hoặc đã
+        thu hồi, để không lộ token nào còn hiệu lực. Access token đã cấp vẫn dùng
+        được tới khi hết hạn (JWT không trạng thái).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: Đã thu hồi (hoặc token không tồn tại); response không có body.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/foods:
@@ -1267,6 +1331,15 @@ components:
           writeOnly: true
           minLength: 1
           maxLength: 72
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          writeOnly: true
+          example: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
     Account:
       type: object
       additionalProperties: false
@@ -1289,7 +1362,7 @@ components:
     TokenResponse:
       type: object
       additionalProperties: false
-      required: [accessToken, tokenType, expiresIn, user]
+      required: [accessToken, tokenType, expiresIn, refreshToken, refreshExpiresIn, user]
       properties:
         accessToken:
           type: string
@@ -1301,6 +1374,16 @@ components:
           format: int64
           minimum: 1
           example: 5400
+        refreshToken:
+          type: string
+          description: 256 bit ngẫu nhiên, base64url 43 ký tự. Dùng một lần với POST /api/auth/refresh.
+          pattern: '^[A-Za-z0-9_-]{43}$'
+        refreshExpiresIn:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Số giây tới khi refresh token hết hạn.
+          example: 1209600
         user:
           $ref: '#/components/schemas/Account'
     Role:
