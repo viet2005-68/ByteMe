@@ -30,8 +30,9 @@ public class AdapterConfiguration {
     @Bean HashingBulkhead hashingBulkhead(@Value("${auth.login.hash-concurrency}") int concurrency,
          @Value("${auth.login.hash-queue}") int queue,@Value("${auth.login.hash-max-wait}") Duration maxWait,
          ObjectProvider<MeterRegistry> meters) {
-        // <= 0: tự tính. Để lại một nửa số vCPU cho luồng đọc thực đơn và MySQL chạy cùng máy.
-        int permits=concurrency>0?concurrency:Math.max(1,Runtime.getRuntime().availableProcessors()/2);
+        // <= 0: tự tính = số vCPU. Phép băm chạy trên platform thread riêng nên hệ điều hành chia CPU công bằng
+        // với carrier của virtual thread; luồng đọc thực đơn không bị chặn dù số permit bằng số vCPU (ADR-04).
+        int permits=concurrency>0?concurrency:Math.max(1,Runtime.getRuntime().availableProcessors());
         int waiting=queue>=0?queue:permits*16;
         var bulkhead=new HashingBulkhead(permits,waiting,maxWait);
         meters.ifAvailable(registry->{

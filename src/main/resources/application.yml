@@ -100,7 +100,7 @@ auth:
     email-global-limit: ${AUTH_LOGIN_EMAIL_GLOBAL_LIMIT:50}
     ip-limit: ${AUTH_LOGIN_IP_LIMIT:100}
     window-seconds: ${AUTH_LOGIN_WINDOW_SECONDS:900}
-    # Bulkhead BCrypt: số phép băm chạy song song (<= 0: nửa số vCPU, tối thiểu 1),
+    # Bulkhead BCrypt: số phép băm chạy song song trên pool luồng riêng (<= 0: số vCPU, tối thiểu 1),
     # số request được chờ (< 0: 16 x số permit) và thời gian chờ tối đa trước khi trả 503.
     hash-concurrency: ${AUTH_LOGIN_HASH_CONCURRENCY:0}
     hash-queue: ${AUTH_LOGIN_HASH_QUEUE:-1}
