@@ -9,6 +9,7 @@ import org.example.dto.OrderItemDto;
 import org.example.dto.OrderPage;
 import org.example.dto.OrderReadHeader;
 import org.example.dto.OrderReadItem;
+import org.example.dto.OrderSummary;
 import org.example.entity.*;
 import org.example.repository.OrderReadRepository;
 import org.example.repository.OrderRepository;
@@ -168,31 +169,42 @@ public class OrderService {
                 .build());
     }
 
-    @Transactional(readOnly = true)
-    public OrderPage list(long userId, Role role, OrderStatus status, OrderType type, int page, int size) {
-        // Check page bounds and prevent offset overflow.
+    private static void validatePage(int page, int size) {
         if (page < 0 || size < 1 || size > 100 || page > Integer.MAX_VALUE / size) {
             throw BusinessException.invalid("VALIDATION_ERROR", "page >= 0; size từ 1 đến 100.");
         }
-        List<OrderStatus> statuses;
-        if (status != null) statuses = List.of(status);
-        else if (role == Role.EMPLOYEE) statuses = EMPLOYEE_QUEUE;
-        else statuses = List.of(OrderStatus.values());
+    }
+
+    private static List<OrderStatus> employeeStatuses(OrderStatus status) {
+        return status == null ? EMPLOYEE_QUEUE : List.of(status);
+    }
+
+    private long employeeCount(OrderStatus status, OrderType type) {
+        if (status == null) return orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name());
+        return type == null ? orders.countByStatus(status) : orders.countByStatusAndOrderType(status, type);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderPage<OrderSummary> listEmployeeSummaries(OrderStatus status, OrderType type, int page, int size) {
+        validatePage(page, size);
+        var content = orders.findEmployeeSummaries(employeeStatuses(status), type, page, size);
+        return new OrderPage<>(content, page, size, employeeCount(status, type));
+    }
+
+    @Transactional(readOnly = true)
+    public OrderPage<OrderDto> list(long userId, Role role, OrderStatus status, OrderType type, int page, int size) {
+        validatePage(page, size);
+        List<OrderStatus> statuses = role == Role.EMPLOYEE ? employeeStatuses(status)
+                : (status == null ? List.of(OrderStatus.values()) : List.of(status));
         // Customers only see their own orders.
         Long ownerId = role == Role.CUSTOMER ? userId : null;
 
         List<OrderDto> content = cqrsEnabled
                 ? readProjections(ownerId, statuses, type, page, size)
                 : orders.findPage(ownerId, statuses, type, page, size).stream().map(OrderDto::fromEntity).toList();
-        long total;
-        if (role == Role.EMPLOYEE && status == null) {
-            total = orders.countEmployeeQueue(EMPLOYEE_QUEUE_JSON, type == null ? null : type.name());
-        } else if (role == Role.EMPLOYEE) {
-            total = type == null ? orders.countByStatus(status) : orders.countByStatusAndOrderType(status, type);
-        } else {
-            total = orders.countMatching(ownerId, statuses, type);
-        }
-        return new OrderPage(content, page, size, total);
+        long total = role == Role.EMPLOYEE ? employeeCount(status, type)
+                : orders.countMatching(ownerId, statuses, type);
+        return new OrderPage<>(content, page, size, total);
     }
 
     private List<OrderDto> readProjections(Long ownerId, List<OrderStatus> statuses, OrderType type, int page, int size) {

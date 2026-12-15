@@ -30,7 +30,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.example.dto.AddToCartRequest;
 import org.example.dto.FoodRequest;
+import org.example.dto.OrderDto;
 import org.example.dto.OrderPage;
+import org.example.dto.OrderSummary;
 import org.example.dto.UpdateCartItemRequest;
 import org.example.service.CartService;
 import org.example.service.FoodService;
@@ -233,6 +235,37 @@ class OrderIntegrationTest {
         }
     }
 
+    @Test void employeeSummaryMatchesFullPagesWithoutLoadingEntitiesOrItems() {
+        db.update("UPDATE orders SET created_at = '2026-10-01 03:01:00' WHERE id IN (1001, 1002)");
+        var stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try {
+            stats.clear();
+            var active = service.listEmployeeSummaries(null, null, 0, 2);
+            assertEquals(2, stats.getPrepareStatementCount());
+            assertEquals(0, stats.getEntityLoadCount());
+            assertEquals(0, stats.getCollectionLoadCount());
+            assertEquals(5, active.totalElements());
+            assertEquals(List.of(1002L, 1001L), active.content().stream().map(OrderSummary::id).toList());
+        } finally {
+            stats.setStatisticsEnabled(false);
+        }
+        assertSummaryMatchesFull(null, OrderType.DELIVERY, 1);
+        assertSummaryMatchesFull(OrderStatus.PENDING, null, 0);
+        assertSummaryMatchesFull(OrderStatus.COMPLETED, OrderType.DINE_IN, 0);
+        assertSummaryMatchesFull(null, null, 99);
+        assertCode("VALIDATION_ERROR", () -> service.listEmployeeSummaries(null, null, Integer.MAX_VALUE, 2));
+        assertCode("VALIDATION_ERROR", () -> service.listEmployeeSummaries(null, null, 0, 101));
+    }
+
+    private void assertSummaryMatchesFull(OrderStatus status, OrderType type, int page) {
+        var full = service.list(EMPLOYEE, Role.EMPLOYEE, status, type, page, 2);
+        var expected = full.content().stream().map(o -> new OrderSummary(o.id(), o.orderType(), o.status(),
+                o.tableNumber(), o.createdAt(), o.updatedAt())).toList();
+        assertEquals(new OrderPage<>(expected, page, 2, full.totalElements()),
+                service.listEmployeeSummaries(status, type, page, 2));
+    }
+
     @Test void employeeQueueCountsOnlyMatchingStatusesWithAndWithoutTypeFilter() {
         db.update("UPDATE orders SET status = 'LEGACY' WHERE id = 1005");
 
@@ -272,7 +305,7 @@ class OrderIntegrationTest {
         }
     }
 
-    private List<OrderPage> orderSamples() {
+    private List<OrderPage<OrderDto>> orderSamples() {
         return List.of(
                 service.list(EMPLOYEE, Role.EMPLOYEE, null, null, 0, 20),
                 service.list(CUSTOMER, Role.CUSTOMER, null, null, 0, 20),

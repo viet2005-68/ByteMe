@@ -2,6 +2,7 @@ package org.example.controller;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.example.common.BusinessException;
 import org.example.common.CurrentUser;
 import org.example.dto.CreateOrderRequest;
 import org.example.dto.OrderDto;
@@ -14,6 +15,7 @@ import org.example.service.OrderService;
 import org.example.service.IdempotentCheckoutService;
 import org.example.service.CheckoutAdmission;
 import org.example.shared.api.AuthenticatedUser;
+import org.example.shared.api.Role;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -47,11 +49,21 @@ public class OrderController {
     }
 
     @GetMapping
-    public ResponseEntity<OrderPage> list(@AuthenticationPrincipal AuthenticatedUser user,
+    public ResponseEntity<OrderPage<?>> list(@AuthenticationPrincipal AuthenticatedUser user,
             @RequestParam(required = false) OrderStatus status, @RequestParam(required = false) OrderType orderType,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(orderService.list(CurrentUser.id(user), user.role(), status, orderType, page, size));
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "full") String view) {
+        long userId = CurrentUser.id(user);
+        OrderPage<?> result = switch (view) {
+            case "full" -> orderService.list(userId, user.role(), status, orderType, page, size);
+            case "summary" -> {
+                if (user.role() != Role.EMPLOYEE)
+                    throw BusinessException.forbidden("FORBIDDEN", "Chỉ nhân viên được xem danh sách tóm tắt.");
+                yield orderService.listEmployeeSummaries(status, orderType, page, size);
+            }
+            default -> throw BusinessException.invalid("VALIDATION_ERROR", "view phải là full hoặc summary.");
+        };
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
 
     @GetMapping("/{orderId}")

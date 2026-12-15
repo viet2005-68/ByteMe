@@ -19,6 +19,7 @@ import org.example.config.SecurityConfiguration;
 import org.example.controller.OrderController;
 import org.example.dto.OrderDto;
 import org.example.dto.OrderPage;
+import org.example.dto.OrderSummary;
 import org.example.entity.*;
 import org.example.service.CheckoutCoordinator;
 import org.example.service.OrderService;
@@ -134,20 +135,49 @@ class OrderWebTest {
     @Test void listAndDetailReturnPageAndSnapshot() throws Exception {
         var order = order(OrderType.DELIVERY, OrderStatus.PENDING);
         when(service.list(2L, Role.EMPLOYEE, OrderStatus.PENDING, OrderType.DELIVERY, 1, 5))
-                .thenReturn(new OrderPage(List.of(order), 1, 5, 6));
+                .thenReturn(new OrderPage<>(List.of(order), 1, 5, 6));
         http.perform(get("/api/orders?status=PENDING&orderType=DELIVERY&page=1&size=5")
                 .header("Authorization", "Bearer employee")).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.size").value(5))
                 .andExpect(jsonPath("$.totalElements").value(6))
                 .andExpect(jsonPath("$.content[0].items[0].foodName").value("Tên snapshot"));
-        when(service.list(4L, Role.CUSTOMER, null, null, 0, 20)).thenReturn(new OrderPage(List.of(), 0, 20, 0));
+        when(service.list(4L, Role.CUSTOMER, null, null, 0, 20)).thenReturn(new OrderPage<>(List.of(), 0, 20, 0));
         http.perform(get("/api/orders").header("Authorization", "Bearer customer"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         when(service.get(4L, Role.CUSTOMER, 1001L)).thenReturn(order);
         http.perform(get("/api/orders/1001").header("Authorization", "Bearer customer"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.orderType").value("DELIVERY"))
                 .andExpect(jsonPath("$.recipientName").value("Khách"));
+    }
+
+    @Test void employeeSummaryKeepsPaginationAndOmitsOrderDetails() throws Exception {
+        var time = Instant.parse("2026-10-08T01:58:00Z");
+        var summary = new OrderSummary(1001L, OrderType.DINE_IN, OrderStatus.PENDING, "B05", time, time);
+        when(service.listEmployeeSummaries(OrderStatus.PENDING, OrderType.DINE_IN, 1, 5))
+                .thenReturn(new OrderPage<>(List.of(summary), 1, 5, 6));
+        http.perform(get("/api/orders?view=summary&status=PENDING&orderType=DINE_IN&page=1&size=5")
+                        .header("Authorization", "Bearer employee"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(6))
+                .andExpect(jsonPath("$.content[0].length()").value(6))
+                .andExpect(jsonPath("$.content[0].id").value(1001))
+                .andExpect(jsonPath("$.content[0].status").value("PENDING"))
+                .andExpect(jsonPath("$.content[0].orderType").value("DINE_IN"))
+                .andExpect(jsonPath("$.content[0].tableNumber").value("B05"))
+                .andExpect(jsonPath("$.content[0].createdAt").value(time.toString()))
+                .andExpect(jsonPath("$.content[0].updatedAt").value(time.toString()));
+    }
+
+    @Test void summaryIsEmployeeOnlyAndUnknownViewIsRejected() throws Exception {
+        http.perform(get("/api/orders?view=summary").header("Authorization", "Bearer customer"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        http.perform(get("/api/orders?view=summary").header("Authorization", "Bearer admin"))
+                .andExpect(status().isForbidden());
+        http.perform(get("/api/orders?view=short").header("Authorization", "Bearer employee"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(service);
     }
 
     @Test void allThreeStatusEndpointsCallTheCorrectUseCase() throws Exception {

@@ -1,5 +1,6 @@
 package org.example.repository;
 
+import org.example.dto.OrderSummary;
 import org.example.entity.OrderStatus;
 import org.example.entity.OrderType;
 import org.example.entity.Order;
@@ -31,6 +32,19 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Query("select o " + FILTER + " order by o.createdAt desc, o.id desc")
     List<Order> search(Long userId, Collection<OrderStatus> statuses, OrderType type, Pageable pageable);
+
+    @Query("""
+            select new org.example.dto.OrderSummary(o.id, o.orderType, o.status, o.tableNumber,
+                o.createdAt, o.updatedAt)
+            from Order o
+            where o.status in :statuses and (:type is null or o.orderType = :type)
+            order by o.createdAt desc, o.id desc
+            """)
+    List<OrderSummary> searchEmployeeSummaries(Collection<OrderStatus> statuses, OrderType type, Pageable pageable);
+
+    default List<OrderSummary> findEmployeeSummaries(Collection<OrderStatus> statuses, OrderType type, int page, int size) {
+        return searchEmployeeSummaries(statuses, type, PageRequest.of(page, size));
+    }
 
     @Query("select count(o) " + FILTER)
     long countMatching(Long userId, Collection<OrderStatus> statuses, OrderType type);
