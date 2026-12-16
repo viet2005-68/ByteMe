@@ -237,7 +237,7 @@ Mức tải `50 → 200 → 500` nghĩa là số người dùng ảo tăng dần
 | W1 | Đặt đơn đều đặn | Gửi yêu cầu đặt đơn với tốc độ cố định. | 2 đơn/giây trong 3 phút |
 | W2 | Vòng đời đơn hàng | Khách đặt rồi hủy đơn, hoặc nhân viên xác nhận và cập nhật trạng thái đến khi hoàn tất. | 50 → 200 → 500 |
 | W3 | Mua món ngẫu nhiên | Mỗi khách chọn món ngẫu nhiên, thêm vào giỏ rồi đặt đơn. | 20 → 80 → 200 |
-| W4 | Cùng mua một món | Tất cả khách liên tục đặt cùng một món. Chạy hai lượt với hai mức tải đỉnh. | Lượt 1 từ 50 → 200 → 500<br>Lượt 2 từ 100 → 400 → 1.000 |
+| W4 | Cùng mua một món | Tất cả khách liên tục đặt cùng một món qua API đặt đơn thông thường `POST /api/orders`. | Lượt 1 từ 50 → 200 → 500<br>Lượt 2 từ 100 → 400 → 1.000 |
 | W5 | Đọc và ghi đồng thời | Khách đặt đơn trong khi 20 nhân viên xử lý đơn và 50 khách khác xem lịch sử. | 50 → 200 → 500 khách đặt |
 | W6 | Đặt giỏ 10 món | Mỗi khách gửi một yêu cầu đặt đơn từ giỏ đã nạp sẵn 10 món. | 1.000 khách cùng lúc |
 | W8 | Gửi lại yêu cầu đặt đơn | Mỗi khách gửi hai yêu cầu cho cùng một đơn với cùng `Idempotency-Key`. Kiểm tra có đơn trùng hay không. | 1.000 khách cùng lúc, 2.000 yêu cầu |
@@ -257,7 +257,7 @@ Mức tải `50 → 200 → 500` nghĩa là số người dùng ảo tăng dần
 | Hạng mục | Thiết lập ngày 16/12/2026 |
 |---|---|
 | Phiên bản | Fork `510f641` (trước) và master `26477e1` (sau). Mỗi cặp phiên bản và mức tải chạy một lần, xáo trộn thứ tự với seed `2026`. |
-| Máy Kaggle | 4 vCPU Xeon 2,2 GHz, RAM 31 GB, Ubuntu 24.04. OpenJDK 21, MySQL 8.0.46, Redis, RabbitMQ và k6 1.4.2 chạy chung máy. |
+| Máy Kaggle | 4 vCPU Xeon 2,2 GHz, RAM 31 GB, Ubuntu 24.04. OpenJDK 21, MySQL 8.0.46, Redis và k6 1.4.2 chạy chung máy. |
 | Máy chủ | Tomcat 200 luồng, Hikari 50 kết nối, JVM 2–6 GB. Nới giới hạn đăng nhập và tắt giới hạn tần suất API trên master. |
 | Dữ liệu | 6 danh mục, 18 món, 2.000 tài khoản. R2 và R3 thêm 50.000 đơn. R4, W6 và W8 nạp sẵn giỏ. |
 | Mỗi lượt | Tạo lại DB, nạp dữ liệu, xóa cache và hàng đợi thử nghiệm, khởi động JVM mới. Chờ 5 giây sau khi máy chủ sẵn sàng, chạy k6 rồi đối chiếu DB và log. C2 dùng Python để gửi đồng thời. |
@@ -367,6 +367,8 @@ Trong phiên đo riêng gồm 29 lượt, nhóm thay đổi từng cấu hình t
 | 5 | `READ COMMITTED` thay cho `REPEATABLE READ` | W5 | 2.340 → 1.638 | 71,1 → 95,0 | Deadlock giảm từ 118 xuống 0 |
 | 6 | Giới hạn số lượt băm BCrypt đồng thời | L2 | 1.233 → 1.155 | 436 → 613 | HTTP 503 tăng từ 0% lên 8,4% |
 | — | Luồng ảo Java 21 | R1 | 171 → 177 | 2.124 → 2.349 | Chưa thấy lợi ích ổn định |
+
+Ở W4, **4,22×** là tỷ lệ thông lượng khi bật so với khi tắt gom lô trên master. Mức **55,1×** ở mục 9.2 so sánh toàn bộ master với fork ở tải 1.000 khách. Không có lượt đối chứng bật/tắt RabbitMQ để xác định đóng góp riêng của RabbitMQ.
 
 <details>
 <summary>Các lượt đo bổ sung và giới hạn của kết quả</summary>
