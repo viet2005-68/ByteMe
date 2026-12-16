@@ -225,7 +225,7 @@ Mức tải `50 → 200 → 500` nghĩa là số người dùng ảo tăng dần
 |---|---|---|---|
 | R1 | Duyệt thực đơn | Xem danh sách món, lọc theo danh mục, tìm kiếm, mở chi tiết món và xem giỏ hàng. | 50 → 200 → 500 |
 | R2 | Xem đơn cá nhân | Khách mở lịch sử rồi chọn một đơn để xem chi tiết. Mỗi khách có khoảng 25 đơn cũ. | 50 → 200 → 500 |
-| R3 | Xem hàng đợi | Nhân viên chuyển trang trong danh sách đơn chờ xác nhận (`PENDING`). | Giữ lần lượt 100, 300 và 500 người |
+| R3 | Xem hàng đợi | Nhân viên chuyển trang trong danh sách đơn chờ xác nhận (`PENDING`). | 100 → 300 → 500 |
 | R4 | Xem giỏ đã có món | Mỗi khách mở giỏ hàng đã nạp sẵn 5–10 món. | 50 → 200 → 500 |
 | L1 | Đăng nhập cùng tài khoản | Dùng chung một tài khoản để đăng nhập, xen kẽ xem thực đơn, tìm món và xem giỏ. | 50 → 200 → 500 |
 | L2 | Đăng nhập nhiều tài khoản | Lặp lại các thao tác của L1 với 2.000 tài khoản khác nhau. | 50 → 200 → 500 |
