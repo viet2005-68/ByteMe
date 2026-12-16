@@ -390,3 +390,20 @@ Mỗi cấu hình chỉ chạy một lượt. Báo cáo lưu ý chênh lệch d�
 </details>
 
 *Nguồn* — Báo cáo Thí nghiệm A ngày 16/12/2026, trang 1–4 về phương pháp, 5–8 về so sánh fork với master và 9–13 về đóng góp của từng cải tiến. Hệ số tính từ số liệu đã làm tròn.
+
+## 11. Design pattern và kỹ thuật tối ưu theo luồng
+
+| Luồng | API | Pattern hoặc kỹ thuật | Tác dụng |
+|---|---|---|---|
+| R1 · Xem thực đơn | `GET /api/foods`, `GET /api/foods/{id}` | [Cache-Aside](src/main/java/org/example/service/FoodService.java) với Redis | Chỉ đọc MySQL khi chưa có kết quả trong cache. |
+| R1 · Tìm món | `GET /api/foods/search` | [Request Coalescing](src/main/java/org/example/controller/FoodController.java) | Các lượt tìm giống nhau đến cùng lúc trên một máy chủ dùng chung một truy vấn. |
+| R2 · Lịch sử đơn | `GET /api/orders` | [Batch Fetching](src/main/java/org/example/entity/Order.java), [DTO Projection và Slice](src/main/java/org/example/repository/OrderReadRepository.java) | Bản đầy đủ tải món theo nhóm. Chế độ `history` trả tóm tắt và bỏ truy vấn đếm. |
+| R2 · Chi tiết đơn | `GET /api/orders/{orderId}` | [Fetch Join](src/main/java/org/example/repository/OrderRepository.java) | Lấy đơn và các món trong một truy vấn. |
+| R3 · Hàng đợi nhân viên | `GET /api/orders?status=PENDING` | [Composite Index](src/main/resources/db/schema.sql#L103-L106), [Request Coalescing](src/main/java/org/example/controller/OrderController.java) | Lọc đơn theo trạng thái, ưu tiên đơn mới nhất và gộp các lượt đọc cùng trang, cùng bộ lọc. |
+| R1, R4 · Xem giỏ | `GET /api/cart` | [DTO Projection và LEFT JOIN](src/main/java/org/example/repository/CartRepository.java) | Đọc giỏ, số lượng và thông tin món trong một truy vấn. |
+| L1, L2 · Đăng nhập | `POST /api/auth/token` | [Cache xác thực và Bulkhead](src/main/java/org/example/platform/config/AdapterConfiguration.java#L60-L69) | Dùng lại kết quả xác thực và giới hạn số lượt băm BCrypt đồng thời. |
+| W1–W6 · Đặt đơn | `POST /api/orders` | [Queue-Based Load Leveling và Micro-batching](src/main/java/org/example/service/CheckoutCoordinator.java) | Hàng đợi trong JVM điều tiết tải ghi. Mặc định mỗi lô tối đa 32 đơn. |
+| W8 · Gửi lại đơn | `POST /api/orders` | [Idempotency Key](src/main/java/org/example/service/IdempotentCheckoutService.java) | Cùng khách gửi lại cùng khóa và nội dung sẽ nhận lại đơn đã tạo. |
+| W9, C2 · Sửa giỏ | UC10–UC12 (mục 4) | [Pessimistic Locking](src/main/java/org/example/service/CartService.java) | Khóa giỏ theo khách để tránh mất món khi vừa sửa giỏ vừa đặt đơn. |
+| W4, C1, C2 · Tranh mua một món | `POST /api/orders` | [Cập nhật tồn kho có điều kiện](src/main/java/org/example/repository/FoodRepository.java) | Chỉ trừ kho khi món còn bán và đủ số lượng. |
+| W2, W5, C2 · Đổi trạng thái và hủy đơn | UC15–UC17 (mục 4) | [Khóa dòng và kiểm tra chuyển trạng thái](src/main/java/org/example/service/OrderService.java) | Chặn chuyển trạng thái không hợp lệ và tránh hoàn kho hai lần. |
