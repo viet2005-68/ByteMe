@@ -252,13 +252,22 @@ Mức tải `50 → 200 → 500` nghĩa là số người dùng ảo tăng dần
 | C2 | Hủy đơn hai lần | Gửi đồng thời hai yêu cầu hủy cùng một đơn. Kiểm tra đơn chỉ bị hủy và hoàn kho một lần. | 10 lượt |
 | C2 | Thêm món khi đặt đơn | Thêm món đúng lúc đặt đơn. Kiểm tra món vừa thêm có trong đơn hoặc còn trong giỏ. | 30 lượt |
 
+### 8.4 Cấu hình và phương pháp đo
+
+| Hạng mục | Thiết lập ngày 16/12/2026 |
+|---|---|
+| Phiên bản | Fork `510f641` (trước) và master `26477e1` (sau). Mỗi cặp phiên bản và mức tải chạy một lần, xáo trộn thứ tự với seed `2026`. |
+| Máy Kaggle | 4 vCPU Xeon 2,2 GHz, RAM 31 GB, Ubuntu 24.04. OpenJDK 21, MySQL 8.0.46, Redis, RabbitMQ và k6 1.4.2 chạy chung máy. |
+| Máy chủ | Tomcat 200 luồng, Hikari 50 kết nối, JVM 2–6 GB. Nới giới hạn đăng nhập và tắt giới hạn tần suất API trên master. |
+| Dữ liệu | 6 danh mục, 18 món, 2.000 tài khoản. R2 và R3 thêm 50.000 đơn. R4, W6 và W8 nạp sẵn giỏ. |
+| Mỗi lượt | Tạo lại DB, nạp dữ liệu, xóa cache và hàng đợi thử nghiệm, khởi động JVM mới. Chờ 5 giây sau khi máy chủ sẵn sàng, chạy k6 rồi đối chiếu DB và log. C2 dùng Python để gửi đồng thời. |
+| Chỉ số | P50, P95, P99 là thời gian để 50%, 95%, 99% yêu cầu hoàn tất. Đếm đơn mới trong MySQL, lỗi HTTP và deadlock trong log. Kiểm tra tổng tồn kho và số lượng trong các đơn chưa hủy có giữ nguyên hay không. Lấy mẫu CPU và RAM mỗi giây. |
+
 ---
 
 ## 9. Kết quả đo trước và sau cải tiến
 
-Thí nghiệm A so sánh **bản fork `510f641`** (trước) với **master `26477e1`** (sau) trên cùng máy Kaggle 4 vCPU ngày 16/12/2026. Mỗi phiên bản chạy một lần cho từng mức tải. Ứng dụng, MySQL, Redis, RabbitMQ và k6 dùng chung máy. Hikari có tối đa 50 kết nối và giới hạn tần suất API trên master được tắt khi đo.
-
-**P95** là thời gian mà 95% yêu cầu hoàn tất trong khoảng đó hoặc sớm hơn. Với kịch bản gọi nhiều API, P95 tính chung cho các yêu cầu trong kịch bản. Các bảng dùng dấu chấm để phân cách hàng nghìn và dấu phẩy cho phần thập phân.
+**Master có P95 thấp hơn ở 12/16 lượt đo tải, trong đó 5 lượt dưới 500 ms.** W4 tính hai mức tải. C2 chỉ kiểm tra dữ liệu. P95 của kịch bản gồm mọi yêu cầu trong pha tải, kể cả lỗi. Các bảng dùng dấu chấm phân cách hàng nghìn và dấu phẩy cho phần thập phân.
 
 ### 9.1 Đọc dữ liệu và đăng nhập
 
@@ -297,7 +306,7 @@ Dấu “—” chỉ số liệu báo cáo không công bố. Để đánh giá
 | W4 | Cùng mua một món, 1.000 khách | 3,1 | **170,9** | 55,1× |
 | W5 | Vừa đặt đơn vừa đọc | 2,4 | **110,5** | 46,0× |
 
-Ở W2 và W3, P95 tăng nhưng tỷ lệ lỗi giảm mạnh và hệ thống lưu được nhiều đơn hơn. Số deadlock giảm từ 47.486 xuống 0 ở W2 và từ 37.296 xuống 10 ở W3. Tồn kho trên master khớp với số lượng đã bán ở cả năm lượt trong bảng thông lượng.
+Ở W2 và W3, P95 tăng nhưng hệ thống lưu được nhiều đơn hơn. Ở W4, khi tăng từ 500 lên 1.000 khách, thông lượng của master chỉ tăng **8,4%** trong khi P95 tăng **77,6%** và có 109 phản hồi HTTP 503. Máy thử có dấu hiệu gần bão hòa ở khoảng 170 đơn/giây.
 
 ### 9.3 Một nghìn khách đặt cùng lúc
 
@@ -308,7 +317,7 @@ Mỗi lượt có 1.000 khách. Với W8, hai yêu cầu của cùng một khác
 | W6 | Mỗi giỏ 10 món | 10 (1%) | **1.000 (100%)** | 8.891 ms | 2.731 ms | 3,26× |
 | W8 | Gửi hai lần cùng khóa | 50 (5%) | **1.000 (100%)** | 10.640 ms | 3.373 ms | 3,15× |
 
-Ở W8, cả hai phiên bản đều không tạo đơn trùng. Trên bản fork, 950 khách không có đơn. Trên master, mỗi khách có đúng một đơn.
+Ở W6, 990 khách trên fork gặp xung đột khóa. Ở W8, cả hai bản đều không tạo đơn trùng, nhưng trên master mỗi khách đều có đúng một đơn.
 
 ### 9.4 Tính đúng đắn khi có tranh chấp
 
@@ -321,4 +330,61 @@ Mỗi lượt có 1.000 khách. Với W8, hai yêu cầu của cùng một khác
 
 Ở C1, P95 tăng từ 3.338 lên 3.802 ms. Bản fork ghi nhận 482 xung đột khóa. Master xử lý đủ 500 yêu cầu theo số suất còn lại.
 
-*Nguồn số liệu* — Báo cáo Thí nghiệm A, trang 1–4 về phương pháp và trang 5–8 về kết quả. Các hệ số tính từ số liệu đã làm tròn. Mỗi cấu hình chỉ đo một lượt nên chênh lệch nhỏ có thể do dao động giữa các lần chạy.
+### 9.5 Độ trễ đặt đơn, deadlock và sai lệch tồn kho
+
+Mỗi ô ghi **fork → master**. P95 ở đây chỉ tính `POST /api/orders` thành công. Dấu “—” chỉ số liệu chưa được công bố riêng.
+
+| Kịch bản | P95 đặt đơn (ms) | Deadlock | Số món lệch kho | Số đơn vị lệch |
+|---|---:|---:|---:|---:|
+| W1 · 2 đơn/giây | 37 → 41 | — | — | — |
+| W2 · Vòng đời đơn | 1.590 → 2.499 | 47.486 → 0 | 1 → 0 | 8.789 → 0 |
+| W3 · Món ngẫu nhiên | — | 37.296 → 10 | 8 → 0 | 10.979 → 0 |
+| W4 · 500 khách | 1.922 → 1.617 | 36.610 → 0 | 8 → 0 | 11.287 → 0 |
+| W4 · 1.000 khách | 2.764 → 2.520 | 40.868 → 0 | 8 → 0 | 10.261 → 0 |
+| W5 · Vừa đặt vừa đọc | — | 31.274 → 0 | 8 → 0 | 8.676 → 0 |
+
+Master trừ kho theo thứ tự mã món và gộp số lượng của cùng một món trong lô. Khóa giỏ khi sửa và kiểm tra trạng thái khi hủy giúp tránh mất món hoặc hoàn kho hai lần.
+
+### 9.6 CPU MySQL khi đọc
+
+| Kịch bản | Fork | Master | Mức giảm | Thay đổi chính |
+|---|---:|---:|---:|---|
+| R1 · Duyệt món | 91% | 33% | 63,7% | Redis lưu danh sách và chi tiết món |
+| R3 · Hàng đợi nhân viên | 339% | 108% | 68,1% | Chỉ mục theo trạng thái và thời gian, gộp truy vấn trùng |
+
+CPU tính theo từng lõi nên có thể vượt 100%. Ở R1, riêng k6 dùng tới 87% CPU trên cùng máy, có thể giới hạn lưu lượng tạo được.
+
+## 10. Đóng góp của từng cải tiến (Ablation Study)
+
+Trong phiên đo riêng gồm 29 lượt, nhóm thay đổi từng cấu hình trên master `26477e1`. Bảng xếp theo thứ tự đóng góp trong báo cáo. Mũi tên chỉ **tắt → bật**. Thông lượng tính bằng đơn/giây ở nhóm W và yêu cầu HTTP thành công/giây ở nhóm R, L.
+
+| Hạng | Cải tiến | Kịch bản | P95 (ms) | Thông lượng | Khi bật |
+|---:|---|---|---:|---:|---|
+| 1 | Gom đơn theo lô | W4 | 4.838 → 1.258 | 34,3 → 144,7 | **4,22×** thông lượng |
+| 2 | Bốn chỉ mục trên `orders` | R3 | 1.234 → 315 | 355 → 1.099 | **3,10×** thông lượng |
+| 3 | Cache thực đơn bằng Redis | R1 | 287 → 177 | 1.559 → 2.349 | **1,51×** thông lượng |
+| 4 | Cache kết quả xác thực | L1 | 1.065 → 511 | 769 → 963 | HTTP 503 giảm từ 23,5% xuống 0% |
+| 5 | `READ COMMITTED` thay cho `REPEATABLE READ` | W5 | 2.340 → 1.638 | 71,1 → 95,0 | Deadlock giảm từ 118 xuống 0 |
+| 6 | Giới hạn số lượt băm BCrypt đồng thời | L2 | 1.233 → 1.155 | 436 → 613 | HTTP 503 tăng từ 0% lên 8,4% |
+| — | Luồng ảo Java 21 | R1 | 171 → 177 | 2.124 → 2.349 | Chưa thấy lợi ích ổn định |
+
+<details>
+<summary>Các lượt đo bổ sung và giới hạn của kết quả</summary>
+
+| Thay đổi so với master đầy đủ | Kịch bản | Kết quả khi thay đổi |
+|---|---|---|
+| Tắt gom lô, giữ giới hạn 32 giao dịch | W3, W4 | W3 giảm từ 106,1 xuống 59,8 đơn/s. W4 có 2.929 phản hồi 503 (10,7%). |
+| Tắt gom lô, nới giới hạn lên 10.000 | W3, W4 | W3 còn 57,9 đơn/s. W4 còn 40,5 đơn/s và có 635 phản hồi 503 (2,9%). |
+| Tắt gom lô | W6 | Trang 11 ghi 938 phản hồi 503 khi giữ giới hạn và 927 khi nới giới hạn. Trang 13 ghi 47% khách bị từ chối. Cần đối chiếu dữ liệu gốc trước khi kết luận tỷ lệ khách bị từ chối. |
+| Bỏ bốn chỉ mục | R2, R3, W5 | CPU MySQL ở R3 tăng từ 103% lên 263%. R2 có P95 giảm từ 644 xuống 515 ms với khoảng 25 đơn/khách. W5 giảm từ 95,0 xuống 93,4 đơn/s. |
+| Tắt cache thực đơn | R1, L1 | CPU MySQL ở R1 tăng từ 34% lên 63%. Thông lượng L1 giảm từ 963 xuống 894 yêu cầu/s. |
+| Tắt cache xác thực | L2 | Tỷ lệ HTTP 503 tăng từ 8,4% lên 23,7%. |
+| Bỏ giới hạn băm | L1, L2 | P95 của L1 giảm từ 511 xuống 502 ms. P95 riêng yêu cầu thành công ở L2 tăng từ 672 lên 1.233 ms. |
+| Dùng lại `REPEATABLE READ` | W4 | Số deadlock tăng từ 0 lên 214. |
+| Tắt luồng ảo | L1, W4 | P95 của L1 giảm từ 511 xuống 443 ms, W4 từ 1.258 xuống 1.083 ms. |
+
+Mỗi cấu hình chỉ chạy một lượt. Báo cáo lưu ý chênh lệch dưới khoảng 10% có thể do nhiễu. Phép đo này chưa tách riêng tác động của việc khóa dòng và thời điểm trừ kho.
+
+</details>
+
+*Nguồn* — Báo cáo Thí nghiệm A ngày 16/12/2026, trang 1–4 về phương pháp, 5–8 về so sánh fork với master và 9–13 về đóng góp của từng cải tiến. Hệ số tính từ số liệu đã làm tròn.
