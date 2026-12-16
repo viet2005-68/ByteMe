@@ -215,6 +215,16 @@ Client không gửi danh sách món hay đơn giá; hệ thống tự đọc t�
 
 # Phase 2
 
+## Kiến trúc tổng thể
+
+<p align="center">
+  <img src="docs/phase2/architecture.png" width="420" alt="Nginx chuyển yêu cầu đến Spring Boot. Đơn hàng đi qua Queue trước khi vào Service. Service dùng Redis và truy cập MySQL qua Repository.">
+</p>
+
+<p align="center">
+  <a href="docs/phase2/architecture.mmd">Mã Mermaid</a> · <a href="compose.scale.yaml">Cấu hình triển khai với Nginx</a>
+</p>
+
 ## 8. Các kịch bản kiểm thử
 
 Mức tải `50 → 200 → 500` nghĩa là số người dùng ảo tăng dần qua ba mức trong 3 phút. Với các đợt gửi đồng thời, khách bắt đầu thao tác cùng lúc.
@@ -393,26 +403,26 @@ Mỗi cấu hình chỉ chạy một lượt. Báo cáo lưu ý chênh lệch d�
 
 ## 11. Design pattern và kỹ thuật tối ưu theo luồng
 
-| Luồng | API | Pattern hoặc kỹ thuật | Tác dụng |
-|---|---|---|---|
-| R1 · Xem thực đơn | `GET /api/foods`, `GET /api/foods/{id}` | [Cache-Aside](src/main/java/org/example/service/FoodService.java) với Redis | Chỉ đọc MySQL khi chưa có kết quả trong cache. |
-| R1 · Tìm món | `GET /api/foods/search` | [Request Coalescing](src/main/java/org/example/controller/FoodController.java) | Các lượt tìm giống nhau đến cùng lúc trên một máy chủ dùng chung một truy vấn. |
-| R2 · Lịch sử đơn | `GET /api/orders` | [Batch Fetching](src/main/java/org/example/entity/Order.java), [DTO Projection và Slice](src/main/java/org/example/repository/OrderReadRepository.java) | Bản đầy đủ tải món theo nhóm. Chế độ `history` trả tóm tắt và bỏ truy vấn đếm. |
-| R2 · Chi tiết đơn | `GET /api/orders/{orderId}` | [Fetch Join](src/main/java/org/example/repository/OrderRepository.java) | Lấy đơn và các món trong một truy vấn. |
-| R3 · Hàng đợi nhân viên | `GET /api/orders?status=PENDING` | [Composite Index](src/main/resources/db/schema.sql#L103-L106), [Request Coalescing](src/main/java/org/example/controller/OrderController.java) | Lọc đơn theo trạng thái, ưu tiên đơn mới nhất và gộp các lượt đọc cùng trang, cùng bộ lọc. |
-| R1, R4 · Xem giỏ | `GET /api/cart` | [DTO Projection và LEFT JOIN](src/main/java/org/example/repository/CartRepository.java) | Đọc giỏ, số lượng và thông tin món trong một truy vấn. |
-| L1, L2 · Đăng nhập | `POST /api/auth/token` | [Cache kết quả xác thực, bọc theo Decorator](src/main/java/org/example/platform/config/AdapterConfiguration.java#L60-L69) | Bọc BCrypt theo thứ tự `Cache(Bulkhead(BCrypt))` mà không sửa `LoginService`. Lần đăng nhập đúng lặp lại không chạy BCrypt và không chiếm chỗ của bulkhead. |
-| L1, L2 · Đăng nhập | `POST /api/auth/token`, `POST /api/auth/register` | [Bulkhead, cách ly bằng thread pool](src/main/java/org/example/platform/security/HashingBulkhead.java#L50) | Tối đa 4 phép băm chạy cùng lúc trên các luồng `bcrypt-N` riêng. Request chỉ chờ kết quả nên không giữ carrier của virtual thread, các luồng đọc vẫn có CPU. |
-| L2 · Đăng nhập khi quá tải | `POST /api/auth/token` | [Fail Fast và Shed Load](src/main/java/org/example/controller/AuthErrors.java#L41-L45) | Hàng đợi băm đầy hoặc chờ quá 1 giây thì trả ngay `503 LOGIN_BUSY` kèm `Retry-After`, không giữ kết nối. |
-| Chống dò mật khẩu | `POST /api/auth/token`, `POST /api/auth/register` | [Gateway Offloading](deploy/nginx.conf#L13-L20) và [Throttling theo email và IP](src/main/java/org/example/platform/security/LoginRateLimiter.java#L77-L91) | Nginx chặn theo IP trước khi request vào JVM. Backend chỉ tính lượt sai mật khẩu, theo cặp email + IP và theo riêng email, nên người khác không khóa được tài khoản của chủ. |
-| Giới hạn API tốn tài nguyên | `POST /api/orders`, `/api/cart/**`, `GET /api/orders/**`, `GET /api/foods/search` | [Throttling theo tài khoản](src/main/java/org/example/platform/security/ApiRateLimitFilter.java) | Đếm sau bước xác thực JWT, vượt quota trả `429` mà không chạm DB. Redis lỗi thì cho request đi tiếp để không dừng đặt món. |
-| Nhiều máy chủ | — | [Strategy cho bộ đếm](src/main/java/org/example/platform/config/AdapterConfiguration.java#L100) | `AUTH_LOGIN_STORE` chọn bộ đếm trong bộ nhớ hoặc Redis (script Lua nguyên tử). Các instance dùng chung quota. |
-| Gia hạn phiên | `POST /api/auth/refresh`, `POST /api/auth/logout` | [Kỹ thuật xoay vòng refresh token](src/main/java/org/example/service/RefreshTokenService.java#L76-L93) theo OAuth 2.0 Security BCP (RFC 9700) | Gia hạn không cần mật khẩu nên không chạy BCrypt. Token đã dùng mà bị gửi lại thì cả họ token bị thu hồi. |
-| Chống dò email | `POST /api/auth/token` | [Kỹ thuật dummy hash](src/main/java/org/example/service/LoginService.java#L21) | Email không tồn tại vẫn chạy BCrypt với hash giả, nên thời gian phản hồi không cho biết email nào có tài khoản. |
-| W1–W6 · Đặt đơn | `POST /api/orders` | [Bulkhead, Queue-Based Load Leveling và Micro-batching](src/main/java/org/example/service/CheckoutCoordinator.java) | Mặc định, 4 worker riêng lấy đơn từ hàng đợi trong JVM, mỗi lô tối đa 32 đơn. Khi tắt gom lô, [Semaphore](src/main/java/org/example/service/CheckoutAdmission.java) giới hạn số yêu cầu đặt đơn xử lý đồng thời (mặc định 32). |
-| W8 · Gửi lại đơn | `POST /api/orders` | [Idempotency Key](src/main/java/org/example/service/IdempotentCheckoutService.java) | Cùng khách gửi lại cùng khóa và nội dung sẽ nhận lại đơn đã tạo. |
-| W9, C2 · Sửa giỏ | UC10–UC12 (mục 4) | [Pessimistic Locking](src/main/java/org/example/service/CartService.java) | Khóa giỏ theo khách để tránh mất món khi vừa sửa giỏ vừa đặt đơn. |
-| W4, C1, C2 · Tranh mua một món | `POST /api/orders` | [Cập nhật tồn kho có điều kiện](src/main/java/org/example/repository/FoodRepository.java) | Chỉ trừ kho khi món còn bán và đủ số lượng. |
-| W2, W5, C2 · Đổi trạng thái và hủy đơn | UC15–UC17 (mục 4) | [Khóa dòng và kiểm tra chuyển trạng thái](src/main/java/org/example/service/OrderService.java) | Chặn chuyển trạng thái không hợp lệ và tránh hoàn kho hai lần. |
+| Luồng | API | Pattern hoặc kỹ thuật | Lý do áp dụng | Tác dụng |
+|---|---|---|---|---|
+| R1 · Xem thực đơn | `GET /api/foods`, `GET /api/foods/{id}` | [Cache-Aside](src/main/java/org/example/service/FoodService.java) với Redis | Nhiều khách xem cùng thực đơn trong khi giá và mô tả ít thay đổi. | Chỉ đọc MySQL khi chưa có kết quả trong cache. |
+| R1 · Tìm món | `GET /api/foods/search` | [Request Coalescing](src/main/java/org/example/controller/FoodController.java) | Nhiều khách có thể tìm cùng từ khóa và bộ lọc một lúc. | Các lượt tìm giống nhau đến cùng lúc trên một máy chủ dùng chung một truy vấn. |
+| R2 · Lịch sử đơn | `GET /api/orders` | [Batch Fetching](src/main/java/org/example/entity/Order.java), [DTO Projection và Slice](src/main/java/org/example/repository/OrderReadRepository.java) | Tải món theo từng đơn dễ gây N+1 truy vấn. Nút “Xem thêm” không cần tổng số đơn. | Bản đầy đủ tải món theo nhóm. Chế độ `history` trả tóm tắt và bỏ truy vấn đếm. |
+| R2 · Chi tiết đơn | `GET /api/orders/{orderId}` | [Fetch Join](src/main/java/org/example/repository/OrderRepository.java) | Màn hình chi tiết luôn cần cả thông tin đơn và danh sách món. | Lấy đơn và các món trong một truy vấn. |
+| R3 · Hàng đợi nhân viên | `GET /api/orders?status=PENDING` | [Composite Index](src/main/resources/db/schema.sql#L103-L106), [Request Coalescing](src/main/java/org/example/controller/OrderController.java) | Nhiều nhân viên cùng làm mới danh sách đơn chờ, sắp xếp theo thời gian. | Lọc đơn theo trạng thái, ưu tiên đơn mới nhất và gộp các lượt đọc cùng trang, cùng bộ lọc. |
+| R1, R4 · Xem giỏ | `GET /api/cart` | [DTO Projection và LEFT JOIN](src/main/java/org/example/repository/CartRepository.java) | Giỏ nhiều món dễ phát sinh thêm một truy vấn cho mỗi món. | Đọc giỏ, số lượng và thông tin món trong một truy vấn. |
+| L1, L2 · Đăng nhập | `POST /api/auth/token` | [Cache kết quả xác thực, bọc theo Decorator](src/main/java/org/example/platform/config/AdapterConfiguration.java#L60-L69) | Đăng nhập lặp lại bằng cùng thông tin khiến máy chủ phải băm lại mật khẩu. | Bọc BCrypt theo thứ tự `Cache(Bulkhead(BCrypt))` mà không sửa `LoginService`. Lần đăng nhập đúng lặp lại không chạy BCrypt và không chiếm chỗ của bulkhead. |
+| L1, L2 · Đăng nhập | `POST /api/auth/token`, `POST /api/auth/register` | [Bulkhead, cách ly bằng thread pool](src/main/java/org/example/platform/security/HashingBulkhead.java#L50) | Nhiều phép băm BCrypt cùng lúc có thể chiếm hết CPU và làm chậm các API khác. | Tối đa 4 phép băm chạy cùng lúc trên các luồng `bcrypt-N` riêng. Request chỉ chờ kết quả nên không giữ carrier của virtual thread, các luồng đọc vẫn có CPU. |
+| L2 · Đăng nhập khi quá tải | `POST /api/auth/token` | [Fail Fast và Shed Load](src/main/java/org/example/controller/AuthErrors.java#L41-L45) | Khi hàng đợi băm đã đầy, chờ thêm chỉ kéo dài thời gian phản hồi. | Hàng đợi băm đầy hoặc chờ quá 1 giây thì trả ngay `503 LOGIN_BUSY` kèm `Retry-After`, không giữ kết nối. |
+| Chống dò mật khẩu | `POST /api/auth/token`, `POST /api/auth/register` | [Gateway Offloading](deploy/nginx.conf#L13-L20) và [Throttling theo email và IP](src/main/java/org/example/platform/security/LoginRateLimiter.java#L77-L91) | Các lượt thử mật khẩu có thể đến từ nhiều IP hoặc nhắm vào nhiều tài khoản. | Nginx chặn theo IP trước khi request vào JVM. Backend chỉ tính lượt sai mật khẩu, theo cặp email + IP và theo riêng email, nên người khác không khóa được tài khoản của chủ. |
+| Giới hạn API tốn tài nguyên | `POST /api/orders`, `/api/cart/**`, `GET /api/orders/**`, `GET /api/foods/search` | [Throttling theo tài khoản](src/main/java/org/example/platform/security/ApiRateLimitFilter.java) | Một khách gửi quá nhiều yêu cầu có thể làm chậm các khách khác. | Đếm sau bước xác thực JWT, vượt quota trả `429` mà không chạm DB. Redis lỗi thì cho request đi tiếp để không dừng đặt món. |
+| Nhiều máy chủ | — | [Strategy cho bộ đếm](src/main/java/org/example/platform/config/AdapterConfiguration.java#L100) | Nếu mỗi máy chủ đếm riêng, một khách có thể vượt hạn mức khi Nginx chia tải. | `AUTH_LOGIN_STORE` chọn bộ đếm trong bộ nhớ hoặc Redis (script Lua nguyên tử). Các instance dùng chung quota. |
+| Gia hạn phiên | `POST /api/auth/refresh`, `POST /api/auth/logout` | [Kỹ thuật xoay vòng refresh token](src/main/java/org/example/service/RefreshTokenService.java#L76-L93) theo OAuth 2.0 Security BCP (RFC 9700) | Refresh token bị lộ có thể bị dùng lại để lấy access token mới. | Gia hạn không cần mật khẩu nên không chạy BCrypt. Token đã dùng mà bị gửi lại thì cả họ token bị thu hồi. |
+| Chống dò email | `POST /api/auth/token` | [Kỹ thuật dummy hash](src/main/java/org/example/service/LoginService.java#L21) | Nếu bỏ qua BCrypt khi email chưa đăng ký, thời gian phản hồi có thể tiết lộ tài khoản nào tồn tại. | Email không tồn tại vẫn chạy BCrypt với hash giả, nên thời gian phản hồi không cho biết email nào có tài khoản. |
+| W1–W6 · Đặt đơn | `POST /api/orders` | [Bulkhead, Queue-Based Load Leveling và Micro-batching](src/main/java/org/example/service/CheckoutCoordinator.java) | Đơn dồn dập có thể làm cạn kết nối MySQL và tăng tranh chấp khóa. | Mặc định, 4 worker riêng lấy đơn từ hàng đợi trong JVM, mỗi lô tối đa 32 đơn. Khi tắt gom lô, [Semaphore](src/main/java/org/example/service/CheckoutAdmission.java) giới hạn số yêu cầu đặt đơn xử lý đồng thời (mặc định 32). |
+| W8 · Gửi lại đơn | `POST /api/orders` | [Idempotency Key](src/main/java/org/example/service/IdempotentCheckoutService.java) | Khách có thể gửi lại yêu cầu khi đơn đã tạo nhưng chưa nhận được phản hồi. | Cùng khách gửi lại cùng khóa và nội dung sẽ nhận lại đơn đã tạo. |
+| W9, C2 · Sửa giỏ | UC10–UC12 (mục 4) | [Pessimistic Locking](src/main/java/org/example/service/CartService.java) | Khi đặt đơn, thao tác xóa giỏ có thể xóa cả món vừa thêm. | Khóa giỏ theo khách để tránh mất món khi vừa sửa giỏ vừa đặt đơn. |
+| W4, C1, C2 · Tranh mua một món | `POST /api/orders` | [Cập nhật tồn kho có điều kiện](src/main/java/org/example/repository/FoodRepository.java) | Hai khách có thể cùng thấy suất cuối nếu kiểm tra và trừ kho ở hai bước riêng. | Chỉ trừ kho khi món còn bán và đủ số lượng. |
+| W2, W5, C2 · Đổi trạng thái và hủy đơn | UC15–UC17 (mục 4) | [Khóa dòng và kiểm tra chuyển trạng thái](src/main/java/org/example/service/OrderService.java) | Hai yêu cầu đồng thời có thể cùng thấy đơn ở trạng thái chờ xác nhận. | Chặn chuyển trạng thái không hợp lệ và tránh hoàn kho hai lần. |
 
 Các lượt đo ở mục 9 nới giới hạn đăng nhập và tắt giới hạn API (mục 8.4), nên không có số đo cho Gateway Offloading và Throttling. Số đo riêng của hai pattern này nằm ở [kaggle/results/phase2-rate-limiting](kaggle/results/phase2-rate-limiting/README.md), thiết kế ở [ADR-08](docs/phase2/ADR-08-rate-limiting.md).

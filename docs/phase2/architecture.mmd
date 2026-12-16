@@ -1,0 +1,52 @@
+---
+config:
+  theme: base
+  themeVariables:
+    fontFamily: "Be Vietnam Pro, Arial, sans-serif"
+    fontSize: "17px"
+    lineColor: "#526270"
+    edgeLabelBackground: "#ffffff"
+    primaryTextColor: "#163550"
+    clusterBkg: "#f7f9fc"
+    clusterBorder: "#cdd6df"
+  flowchart:
+    curve: rounded
+    nodeSpacing: 40
+    rankSpacing: 38
+    subGraphTitleMargin:
+      top: 8
+      bottom: 4
+    wrappingWidth: 580
+    padding: 14
+    htmlLabels: true
+---
+flowchart TB
+    C(["<b>Client</b>"])
+    N("<b>NGINX</b>")
+    C --> N
+    subgraph app[" "]
+      API("<b>Spring Security → Controller</b>")
+      Q("<b>Queue</b>")
+      S("<b>Service</b>")
+      R("<b>Repository</b>")
+      API --> S
+      API -->|Đặt đơn| Q
+      Q --> S
+      S --> R
+    end
+    N --> API
+    K[("<b>Redis</b>")]
+    DB[("<b>MySQL</b>")]
+    S <--> K
+    R <--> DB
+    linkStyle default stroke-width:1.7px
+    classDef edge fill:#24394c,color:#fff,stroke:#24394c
+    classDef svc fill:#ffffff,color:#163550,stroke:#8299af,stroke-width:1.5px
+    classDef checkout fill:#e5f8f4,color:#075f54,stroke:#189684,stroke-width:1.5px
+    classDef data fill:#edf3fc,color:#174177,stroke:#5281bd,stroke-width:1.5px
+    class C svc
+    class N edge
+    class S,R svc
+    class API svc
+    class Q checkout
+    class DB,K data
