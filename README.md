@@ -47,6 +47,18 @@ src/main/java/org/example/
 └── shared/api/       # AuthenticatedUser, Role
 ```
 
+### Các vấn đề chính của phase 1
+
+| Nhóm | Vấn đề ở phase 1 | Hướng cải tiến ở phase 2 |
+|---|---|---|
+| Tính đúng đắn khi ghi đồng thời | Có thể bán quá kho, hoàn kho hai lần, mất món trong giỏ hoặc ghi đè tồn kho khi admin sửa món. | Khóa giỏ và đơn; cập nhật kho có điều kiện; thêm version cho món. |
+| Khả năng chịu tải của checkout | Nhiều đơn cùng tranh khóa món hot, dễ deadlock và giữ connection trong lúc chờ. | Thống nhất thứ tự khóa; giới hạn tải bằng queue và worker; gom đơn theo batch. |
+| Hiệu năng luồng đọc | Đọc menu lặp lại qua DB; một số đường đọc giỏ và đơn có nhiều lượt truy vấn; hàng đợi nhân viên cần tối ưu theo bộ lọc. | Cache thực đơn, lấy dữ liệu theo nhóm, cải thiện truy vấn và index. |
+| Đăng nhập và tài nguyên CPU | Nhiều phép BCrypt cùng chạy tranh CPU; rate limiter cũ có điểm khóa chung. | Bulkhead cho BCrypt, tối ưu bộ đếm rate limit, thêm cache xác minh và refresh token. |
+| Bảo vệ và quan sát khi quá tải | Baseline chủ yếu đo từ k6 nên chưa xác định rõ nút thắt; một số timeout và giới hạn tài nguyên chưa phù hợp. | Bổ sung giới hạn, timeout và metric; đối soát DB sau tải và tăng cường bảo mật. |
+
+Trong [baseline phase 1](kaggle/results/phase1-baseline/README.md), kịch bản đọc và đăng nhập đạt 0% request lỗi nhưng P95 là 8,56 giây, vượt mục tiêu 500 ms. Lần đo này chưa đủ dữ liệu phía server để xác định riêng nguyên nhân. Các vấn đề nhất quán được mô tả trong [ADR-03](docs/phase2/ADR-03-nhat-quan-luu-ghi.md).
+
 ---
 
 ## 3. Cài đặt và khởi chạy
