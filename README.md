@@ -388,7 +388,6 @@ Trong phiên đo riêng gồm 29 lượt, nhóm thay đổi từng cấu hình t
 | 4 | Cache kết quả xác thực | L1 | 1.065 → 511 | 769 → 963 | HTTP 503 giảm từ 23,5% xuống 0% |
 | 5 | `READ COMMITTED` thay cho `REPEATABLE READ` | W5 | 2.340 → 1.638 | 71,1 → 95,0 | Deadlock giảm từ 118 xuống 0 |
 | 6 | Giới hạn số lượt băm BCrypt đồng thời | L2 | 1.233 → 1.155 | 436 → 613 | HTTP 503 tăng từ 0% lên 8,4% |
-| — | Luồng ảo Java 21 | R1 | 171 → 177 | 2.124 → 2.349 | Chưa thấy lợi ích ổn định |
 
 Ở W4, **4,22×** là tỷ lệ thông lượng khi bật so với khi tắt gom lô trên master. Mức **55,1×** ở mục 9.2 so sánh toàn bộ master với fork ở tải 1.000 khách. Không có lượt đối chứng bật/tắt RabbitMQ để xác định đóng góp riêng của RabbitMQ.
 
